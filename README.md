@@ -1,0 +1,6 @@
+# Pulse 0.3.0 development preview
+Overlay this package on the existing Pulse checkout. Keep .git and v0.1.0. No SDK files included. Windows PowerShell: run scripts/Build-Pulse.ps1, Deploy-Pulse.ps1 and Run-Pulse.ps1 with execution policy Bypass scoped to a separate process if needed. Keep QEMU open; Start-QNX is only for when it is stopped. Target defaults to the local VM IP; override with -Target. SSH prompts are intentional.
+
+Native IPC experiment: in a QNX shell run `/tmp/pulse --server` and record the printed PID and channel. In a second QNX shell (or SSH session as the same user) run `/tmp/pulse --client PID CHANNEL 1000 1000` replacing PID and CHANNEL with numbers. Stop the server with Ctrl+C. Use the same account for both processes. Test an invalid PID and invalid count. Results are round-trip timings including timer setup, not hardware guarantees. Percentiles use nearest rank; median is nearest rank. Server uses an explicit channel rather than a name registry. No GUI yet. Configuration is CLI-only; no persistent config or graceful server shutdown yet.
+
+Portable core tests can run on Linux via CMake; native IPC requires QNX. Do not publish QNX SDK or target images. Review original source and licensing before public release.
