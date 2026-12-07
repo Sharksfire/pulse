@@ -28,6 +28,8 @@ Each run starts with 100 warm-up exchanges that aren't counted. The timeout is s
 
 <!-- Numbers come from results/bench-20261207-021857/summary.csv. Update this table if I rerun the benchmark. -->
 
+![Round-trip latency by configuration](docs/results.svg)
+
 Measured in a QNX VM under QEMU, 5 runs per configuration. Times are round trips in microseconds, and the ranges are the min and max across the 5 runs. Percentiles use nearest rank.
 
 | Config | Median | p95 | p99 (worst run) | Max |

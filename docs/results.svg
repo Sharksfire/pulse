@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 380" width="720" height="380" role="img" aria-labelledby="t d" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title id="t">Pulse round-trip latency by configuration</title>
+<desc id="d">Median, p95 and p99 round-trip time in microseconds on a log scale, worst of 5 runs per configuration. Unpinned: 1.7, 34.5, 56.2. Same CPU: 1.8, 2.4, 2.9. Different CPUs: 69.1, 133.2, 217.4.</desc>
+<rect width="720" height="380" fill="#ffffff"/>
+<text x="24" y="30" font-size="16" font-weight="600" fill="#191919">Round-trip latency by configuration</text>
+<text x="24" y="50" font-size="12" fill="#666666">Microseconds, log scale. Worst of 5 runs, 100,000 round trips per run, QNX 8.0 VM.</text>
+<line x1="170.0" y1="70" x2="170.0" y2="330" stroke="#e6e6e6" stroke-width="1"/>
+<text x="170.0" y="348" font-size="11" fill="#666666" text-anchor="middle">1</text>
+<line x1="340.0" y1="70" x2="340.0" y2="330" stroke="#e6e6e6" stroke-width="1"/>
+<text x="340.0" y="348" font-size="11" fill="#666666" text-anchor="middle">10</text>
+<line x1="510.0" y1="70" x2="510.0" y2="330" stroke="#e6e6e6" stroke-width="1"/>
+<text x="510.0" y="348" font-size="11" fill="#666666" text-anchor="middle">100</text>
+<line x1="680.0" y1="70" x2="680.0" y2="330" stroke="#e6e6e6" stroke-width="1"/>
+<text x="680.0" y="348" font-size="11" fill="#666666" text-anchor="middle">1000</text>
+<text x="425" y="372" font-size="11" fill="#666666" text-anchor="middle">µs</text>
+<text x="158" y="117.3" font-size="12" fill="#191919" text-anchor="end">unpinned</text>
+<path d="M170,79.3 H206.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#257de0"/>
+<text x="216.0" y="93.3" font-size="11" fill="#191919">1.718</text>
+<path d="M170,103.3 H427.3 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#f47230"/>
+<text x="437.3" y="117.3" font-size="11" fill="#191919">34.453</text>
+<path d="M170,127.3 H463.5 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#00b894"/>
+<text x="473.5" y="141.3" font-size="11" fill="#191919">56.24</text>
+<text x="158" y="204.0" font-size="12" fill="#191919" text-anchor="end">same CPU (0,0)</text>
+<path d="M170,166.0 H209.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#257de0"/>
+<text x="219.0" y="180.0" font-size="11" fill="#191919">1.791</text>
+<path d="M170,190.0 H230.3 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#f47230"/>
+<text x="240.3" y="204.0" font-size="11" fill="#191919">2.39</text>
+<path d="M170,214.0 H245.6 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#00b894"/>
+<text x="255.6" y="228.0" font-size="11" fill="#191919">2.94</text>
+<text x="158" y="290.7" font-size="12" fill="#191919" text-anchor="end">different CPUs (0,1)</text>
+<path d="M170,252.7 H478.7 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#257de0"/>
+<text x="488.7" y="266.7" font-size="11" fill="#191919">69.062</text>
+<path d="M170,276.7 H527.2 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#f47230"/>
+<text x="537.2" y="290.7" font-size="11" fill="#191919">133.203</text>
+<path d="M170,300.7 H563.3 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#00b894"/>
+<text x="573.3" y="314.7" font-size="11" fill="#191919">217.413</text>
+<rect x="430" y="14" width="10" height="10" rx="2" fill="#257de0"/>
+<text x="445" y="23" font-size="11" fill="#191919">median</text>
+<rect x="515" y="14" width="10" height="10" rx="2" fill="#f47230"/>
+<text x="530" y="23" font-size="11" fill="#191919">p95</text>
+<rect x="600" y="14" width="10" height="10" rx="2" fill="#00b894"/>
+<text x="615" y="23" font-size="11" fill="#191919">p99</text>
+</svg>
