@@ -1,2 +1,0 @@
-# Engineering notes
-Explain why MsgSend blocks until MsgReply, why processes need a connection and channel, and why a monotonic clock is preferable to wall time. Trace the validation of message lengths and sequence numbers. Try counts 100 and 10000; compare p95 and p99. Record QNX version, VM CPU count, host workload and observed errors. A timeout is not a hard real-time guarantee. Test the actual target before tagging a release.
