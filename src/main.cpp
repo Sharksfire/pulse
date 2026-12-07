@@ -11,7 +11,18 @@
 
 namespace {
 
-enum class Format { text, csv, json };
+using pulse::Format;
+
+void usage() {
+    std::cout << "Usage:\n"
+                 "  pulse --info\n"
+                 "  pulse --version\n"
+                 "  pulse --server\n"
+                 "  pulse --client PID CHANNEL [--count N] [--timeout-ms N] [--json | --csv]\n"
+                 "\n"
+                 "Defaults: --count 100, --timeout-ms 1000. The older form\n"
+                 "PID CHANNEL [COUNT] [TIMEOUT_MS] still works.\n";
+}
 
 }  // namespace
 
@@ -45,14 +56,31 @@ struct Connection {
     ~Connection() { if (id >= 0) ConnectDetach(id); }
 };
 
+// Set by the signal handler, checked by the server loop. A signal makes
+// MsgReceive() return EINTR, so a server that is waiting wakes up and sees it.
+volatile sig_atomic_t stop_requested = 0;
+
+void on_signal(int) { stop_requested = 1; }
+
+void install_signal_handlers() {
+    struct sigaction sa{};
+    sa.sa_handler = on_signal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;  // no SA_RESTART, or the receive could be restarted
+    if (sigaction(SIGINT, &sa, nullptr) < 0 || sigaction(SIGTERM, &sa, nullptr) < 0)
+        fail("sigaction");
+}
+
 // Echo server: receive a Request, validate it, reply with the same sequence number.
+// Ctrl+C (SIGINT) or kill (SIGTERM) stops it and the channel is destroyed on the way out.
 void server() {
     Channel channel;
     if (channel.id < 0)
         fail("ChannelCreate");
+    install_signal_handlers();
     std::cout << "Server PID: " << getpid() << " channel: " << channel.id << std::endl;
 
-    for (;;) {
+    while (!stop_requested) {
         union {
             struct _pulse pulse_msg;
             Request request;
@@ -62,7 +90,7 @@ void server() {
         const int rcvid = MsgReceive(channel.id, &msg, sizeof(msg), &info);
         if (rcvid < 0) {
             if (errno == EINTR)
-                continue;
+                continue;  // a signal: the loop condition checks stop_requested
             fail("MsgReceive");
         }
         if (rcvid == 0)
@@ -80,6 +108,7 @@ void server() {
         if (MsgReply(rcvid, 0, &reply, sizeof(reply)) < 0 && errno != ESRCH)
             pulse::log("WARN", "Reply failed");
     }
+    std::cout << "Server stopped" << std::endl;
 }
 
 // Latency client: time MsgSend() round trips to the server and print statistics.
@@ -152,39 +181,33 @@ void client(int pid, int chid, pulse::Config cfg, Format format) {
 
 int main(int argc, char** argv) {
     try {
-        std::vector<std::string> args(argv + 1, argv + argc);
-
-        // Optional trailing output-format flag (only meaningful for --client).
-        Format format = Format::text;
-        if (!args.empty() && (args.back() == "--json" || args.back() == "--csv")) {
-            format = args.back() == "--json" ? Format::json : Format::csv;
-            args.pop_back();
-        }
-
+        const std::vector<std::string> args(argv + 1, argv + argc);
         const std::string cmd = args.empty() ? "--info" : args[0];
-        const std::size_t n = args.size();  // command word plus its arguments
-        if (format != Format::text && cmd != "--client")
-            throw std::invalid_argument("--json/--csv only apply to --client");
+        const std::vector<std::string> rest =
+            args.empty() ? std::vector<std::string>{}
+                         : std::vector<std::string>(args.begin() + 1, args.end());
 
-        if (n <= 1 && cmd == "--version") {
+        if (cmd == "--version" && rest.empty()) {
             std::cout << "Pulse " << pulse::version() << "\n";
-        } else if (n <= 1 && cmd == "--info") {
+        } else if (cmd == "--info" && rest.empty()) {
             std::cout << "Pulse " << pulse::version() << " | Real-Time Systems Laboratory\n";
             pulse::info();
-        } else if (n <= 1 && cmd == "--help") {
-            std::cout << "pulse --info | --version | --server | "
-                         "--client PID CHANNEL [COUNT] [TIMEOUT_MS] [--json|--csv]\n";
+        } else if (cmd == "--help" && rest.empty()) {
+            usage();
+        } else if (cmd == "--server" && rest.empty()) {
 #ifdef __QNXNTO__
-        } else if (n == 1 && cmd == "--server") {
             server();
-        } else if (n >= 3 && n <= 5 && cmd == "--client") {
-            pulse::Config cfg;
-            if (n >= 4)
-                cfg.count = pulse::number(args[3].c_str(), 1, 100000);
-            if (n == 5)
-                cfg.timeout_ms = pulse::number(args[4].c_str(), 1, 60000);
-            client(pulse::number(args[1].c_str(), 1, 2147483647),
-                   pulse::number(args[2].c_str(), 0, 2147483647), cfg, format);
+#else
+            throw std::runtime_error("--server needs QNX");
+#endif
+        } else if (cmd == "--client") {
+            // Checked on every platform, so bad arguments get a clear error anywhere.
+            const pulse::ClientArgs a = pulse::parse_client_args(rest);
+#ifdef __QNXNTO__
+            client(a.pid, a.channel, a.config, a.format);
+#else
+            (void)a;
+            throw std::runtime_error("--client needs QNX");
 #endif
         } else {
             throw std::invalid_argument("Invalid command; use --help");

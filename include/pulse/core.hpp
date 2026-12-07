@@ -16,6 +16,20 @@ struct Config {
     unsigned timeout_ms = 1000;
 };
 
+enum class Format { text, csv, json };
+
+// What "--client" needs, taken from the command line.
+struct ClientArgs {
+    int pid = 0;
+    int channel = 0;
+    Config config;
+    Format format = Format::text;
+};
+
+// args is everything after "--client". Throws std::invalid_argument or
+// std::out_of_range if something is missing or wrong.
+ClientArgs parse_client_args(const std::vector<std::string>& args);
+
 unsigned number(const char* text, unsigned min, unsigned max);
 void log(const char* level, const std::string& message);
 std::uint64_t now_ns();
