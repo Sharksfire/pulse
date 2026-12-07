@@ -1,1 +1,17 @@
 build/
+out/
+*.o
+*.obj
+*.a
+*.so
+*.exe
+*.img
+*.qcow2
+*.iso
+.vscode/
+.vs/
+.env
+*.key
+*.pem
+.claude/
+CLAUDE.md
