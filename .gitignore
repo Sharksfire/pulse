@@ -13,3 +13,4 @@ out/
 .env
 *.key
 *.pem
+build-*/
