@@ -9,6 +9,12 @@
 #include <string>
 #include <vector>
 
+namespace {
+
+enum class Format { text, csv, json };
+
+}  // namespace
+
 #ifdef __QNXNTO__
 #include <signal.h>
 #include <stdlib.h>
@@ -77,7 +83,7 @@ void server() {
 }
 
 // Latency client: time MsgSend() round trips to the server and print statistics.
-void client(int pid, int chid, pulse::Config cfg) {
+void client(int pid, int chid, pulse::Config cfg, Format format) {
     Connection conn{ConnectAttach(ND_LOCAL_NODE, pid, chid, _NTO_SIDE_CHANNEL, 0)};
     if (conn.id < 0)
         fail("ConnectAttach");
@@ -115,9 +121,25 @@ void client(int pid, int chid, pulse::Config cfg) {
     for (unsigned i = 0; i < cfg.count; ++i)
         samples.push_back(exchange(i));
 
+    if (format == Format::csv) {
+        // Raw data, one line per sample, exact nanoseconds.
+        std::cout << "sequence,latency_ns\n";
+        for (std::size_t i = 0; i < samples.size(); ++i)
+            std::cout << i << ',' << samples[i] << '\n';
+        return;
+    }
+
     const auto s = pulse::summarize(samples);
-    std::cout << std::fixed << std::setprecision(3)
-              << "Samples: " << samples.size() << "\n"
+    std::cout << std::fixed << std::setprecision(3);
+    if (format == Format::json) {
+        std::cout << "{\"samples\":" << samples.size()
+                  << ",\"warmup\":" << warmup_exchanges
+                  << ",\"min_us\":" << s.min << ",\"median_us\":" << s.median
+                  << ",\"p95_us\":" << s.p95 << ",\"p99_us\":" << s.p99
+                  << ",\"max_us\":" << s.max << ",\"mean_us\":" << s.mean << "}\n";
+        return;
+    }
+    std::cout << "Samples: " << samples.size() << "\n"
               << "Method: MsgSend only (timeout setup excluded), "
               << warmup_exchanges << " warm-up exchanges\n"
               << "Round trip (us): min=" << s.min << " median=" << s.median
@@ -130,27 +152,39 @@ void client(int pid, int chid, pulse::Config cfg) {
 
 int main(int argc, char** argv) {
     try {
-        const std::string cmd = argc > 1 ? argv[1] : "--info";
+        std::vector<std::string> args(argv + 1, argv + argc);
 
-        if (argc <= 2 && cmd == "--version") {
+        // Optional trailing output-format flag (only meaningful for --client).
+        Format format = Format::text;
+        if (!args.empty() && (args.back() == "--json" || args.back() == "--csv")) {
+            format = args.back() == "--json" ? Format::json : Format::csv;
+            args.pop_back();
+        }
+
+        const std::string cmd = args.empty() ? "--info" : args[0];
+        const std::size_t n = args.size();  // command word plus its arguments
+        if (format != Format::text && cmd != "--client")
+            throw std::invalid_argument("--json/--csv only apply to --client");
+
+        if (n <= 1 && cmd == "--version") {
             std::cout << "Pulse " << pulse::version() << "\n";
-        } else if (argc <= 2 && cmd == "--info") {
+        } else if (n <= 1 && cmd == "--info") {
             std::cout << "Pulse " << pulse::version() << " | Real-Time Systems Laboratory\n";
             pulse::info();
-        } else if (argc <= 2 && cmd == "--help") {
+        } else if (n <= 1 && cmd == "--help") {
             std::cout << "pulse --info | --version | --server | "
-                         "--client PID CHANNEL [COUNT] [TIMEOUT_MS]\n";
+                         "--client PID CHANNEL [COUNT] [TIMEOUT_MS] [--json|--csv]\n";
 #ifdef __QNXNTO__
-        } else if (argc == 2 && cmd == "--server") {
+        } else if (n == 1 && cmd == "--server") {
             server();
-        } else if (argc >= 4 && argc <= 6 && cmd == "--client") {
+        } else if (n >= 3 && n <= 5 && cmd == "--client") {
             pulse::Config cfg;
-            if (argc >= 5)
-                cfg.count = pulse::number(argv[4], 1, 100000);
-            if (argc == 6)
-                cfg.timeout_ms = pulse::number(argv[5], 1, 60000);
-            client(pulse::number(argv[2], 1, 2147483647),
-                   pulse::number(argv[3], 0, 2147483647), cfg);
+            if (n >= 4)
+                cfg.count = pulse::number(args[3].c_str(), 1, 100000);
+            if (n == 5)
+                cfg.timeout_ms = pulse::number(args[4].c_str(), 1, 60000);
+            client(pulse::number(args[1].c_str(), 1, 2147483647),
+                   pulse::number(args[2].c_str(), 0, 2147483647), cfg, format);
 #endif
         } else {
             throw std::invalid_argument("Invalid command; use --help");

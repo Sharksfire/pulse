@@ -25,7 +25,28 @@ on the same node. Preliminary measurements from a virtual machine; **not** a rea
 | 10,000 | 1.297 | 2.118 | 40.614 | 66.673 | 396.667 | 9.244 |
 | 100,000 | 1.297 | 2.163 | 40.254 | 65.456 | 843.921 | 9.911 |
 
-## Observations (not yet explained)
+## Observations from the first single runs
 - Removing TimerTimeout from the timed region did not change the median or P95 materially.
-- Median ~2 us but mean ~9 us suggests a second mode near 40 us holding roughly 1 in 5 exchanges.
-  Hypothesis: cross-vCPU wake-ups in the VM. To be tested by pinning both processes to one CPU.
+- Median ~2 us but mean ~9 us means a minority of exchanges is much slower than the rest.
+
+## CPU placement experiment (v0.4.0)
+5 repetitions x 100,000 samples per configuration, run with `scripts/Run-Benchmark.ps1`.
+Raw per-run data and metadata: `results/bench-20261207-021857/` (runs.csv, summary.csv, meta.json).
+Pinning uses the QNX `on -C <cpu>` utility. Ranges are min-max across the 5 repetitions.
+
+| Configuration | Median us | P95 us | P99 us (worst run) | Max us (worst run) |
+|---|---:|---:|---:|---:|
+| Unpinned | 1.617 - 1.718 | 31.082 - 34.453 | 56.24 | 643.733 |
+| Same CPU (server 0, client 0) | 1.245 - 1.791 | 1.436 - 2.390 | 2.94 | 1444.868 |
+| Different CPUs (server 0, client 1) | 62.481 - 69.062 | 114.352 - 133.203 | 217.413 | 2789.403 |
+
+### Findings
+- With both processes on one CPU the tail disappears: P95 was at most 2.39 us in all five runs.
+- With the processes on different CPUs every exchange is slow (median 62-69 us).
+- Unpinned runs are a mixture of the two cases, which produces the bimodal distribution seen earlier.
+- This is consistent with a cross-vCPU wake-up cost inside the VM (an idle vCPU must be woken through the
+  hypervisor). That mechanism is inferred, not directly measured, and was not tested on bare metal.
+- Millisecond-scale maxima occur in every configuration, including pinned, so they come from VM or host
+  scheduling rather than from the IPC path. These results say nothing about worst-case (hard real-time) guarantees.
+- The runs were taken on an uncommitted working tree on top of commit 1ef32c9 (see meta.json); the code is
+  identical to what is committed in v0.4.0.
