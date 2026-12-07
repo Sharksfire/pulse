@@ -71,7 +71,7 @@ $summary | Export-Csv (Join-Path $dir 'summary.csv') -NoTypeInformation
 $meta = [ordered]@{
     date               = (Get-Date -Format 'o')
     commit             = (git -C $root rev-parse --short HEAD)
-    working_tree_dirty = [bool](git -C $root status --porcelain)
+    working_tree_dirty = [bool](git -C $root status --porcelain -- . ':(exclude)results')
     target             = $Target
     uname              = ((Invoke-Target 'uname -a') -join ' ')
     pulse_version      = ((Invoke-Target '/tmp/pulse --version') -join ' ')
