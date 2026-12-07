@@ -1,5 +1,7 @@
 # Pulse
 
+[![build](https://github.com/Sharksfire/pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/Sharksfire/pulse/actions/workflows/ci.yml)
+
 Pulse measures how long a message round trip takes between two processes on QNX Neutrino. A server and a client talk through the native MsgSend and MsgReply calls, and Pulse times each round trip with the two processes on the same CPU, on different CPUs, and unpinned.
 
 ## Why I made it
@@ -19,6 +21,8 @@ client <-MsgReply-- server
 - The client connects to that PID and channel, sends messages, and times each round trip with a monotonic clock.
 - There's no name registry. The channel is passed on the command line.
 - The core logic is in `src/core.cpp` and `include/pulse/core.hpp`, so the portable parts can be unit tested on Linux with CMake.
+
+Each run starts with 100 warm-up exchanges that aren't counted. The timeout is set before the clock starts, so only the MsgSend call itself is timed.
 
 ## Results
 
@@ -53,14 +57,16 @@ On the QNX target:
 
 ```
 /tmp/pulse --server
-/tmp/pulse --client PID CHANNEL 1000 1000
+/tmp/pulse --client PID CHANNEL --count 1000 --timeout-ms 1000
 ```
 
-Use the PID and channel the server prints. The argument order is in `src/main.cpp`.
+Use the PID and channel the server prints. `--count` is how many round trips to time (1 to 100000, default 100) and `--timeout-ms` is how long to wait for a reply (1 to 60000, default 1000). Add `--json` or `--csv` for machine-readable output. `/tmp/pulse --help` lists everything. The older form, `--client PID CHANNEL 1000 1000`, still works.
+
+Stop the server with Ctrl+C or `kill`. It prints `Server stopped` and cleans up its channel.
 
 From Windows PowerShell, the scripts in `scripts/` build, deploy and run it: `Build-Pulse.ps1`, `Deploy-Pulse.ps1`, `Run-Pulse.ps1` and `Run-Benchmark.ps1`. Pass your VM address with `-Target`, because the default is a placeholder.
 
-The core tests also build on Linux without QNX:
+The core tests also build on Linux without QNX, and CI runs them on every push:
 
 ```
 cmake -S . -B build-linux
@@ -83,6 +89,7 @@ QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and 
 - Moving the client and server to different CPUs made the same code about 40x slower.
 - I saw millisecond outliers even when everything was pinned, so a VM can't back up real-time claims. I wrote down what these numbers don't prove.
 - Cross-compiling for QNX needed a CMake toolchain file that reads `QNX_HOST` and `QNX_TARGET`.
+- A signal makes a blocked MsgReceive return with EINTR, so that's how a waiting server notices Ctrl+C and can shut down cleanly.
 
 ## What's next
 
@@ -90,7 +97,7 @@ QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and 
 
 - Run the same tests on real hardware to see how much of the cross-CPU cost is the VM.
 - Compare message counts and sizes, and look at priority inheritance between client and server.
-- Add a graceful server shutdown and a config file.
+- Add a config file.
 
 ## License
 
