@@ -26,7 +26,7 @@ Each run starts with 100 warm-up exchanges that aren't counted. The timeout is s
 
 ## Results
 
-<!-- Numbers come from results/bench-20261207-021857/summary.csv. Update this table if I rerun the benchmark. -->
+<!-- Numbers come from results/bench-20261207-082859/summary.csv. Update this table if I rerun the benchmark. -->
 
 ![Round-trip latency by configuration](docs/results.svg)
 
@@ -34,13 +34,13 @@ Measured in a QNX VM under QEMU, 5 runs per configuration, 100,000 round trips e
 
 | Config | Median | p95 | p99 (worst run) | Max |
 |---|---|---|---|---|
-| unpinned | 1.6 - 1.7 | 31 - 34 | 56 | 644 |
-| same CPU (0,0) | 1.2 - 1.8 | 1.4 - 2.4 | 2.9 | 1445 |
-| different CPUs (0,1) | 62 - 69 | 114 - 133 | 217 | 2789 |
+| unpinned | 1.6 - 1.8 | 26 - 32 | 45 | 1397 |
+| same CPU (0,0) | 1.3 | 1.3 - 1.6 | 1.7 | 847 |
+| different CPUs (0,1) | 55 - 63 | 78 - 103 | 146 | 2715 |
 
-Putting the client and server on different CPUs made a round trip about 40x slower in this VM. My guess is it's the cost of waking an idle virtual CPU through the hypervisor, but I inferred that and didn't measure it directly.
+Putting the client and server on different CPUs made a round trip about 45x slower in this VM. My guess is it's the cost of waking an idle virtual CPU through the hypervisor, but I inferred that and didn't measure it directly.
 
-Millisecond-scale maximums show up in every configuration, including pinned ones, so they come from VM or host scheduling, not from the IPC path. These results say nothing about hard real-time guarantees, and I haven't tested on bare metal.
+Maximums close to or above a millisecond show up in every configuration, including pinned ones, so they come from VM or host scheduling, not from the IPC path. These results say nothing about hard real-time guarantees, and I haven't tested on bare metal.
 
 Raw data is in `results/`. The method and caveats are in `docs/benchmarks.md`. Each run's `meta.json` records the commit and target it used.
 
@@ -88,8 +88,8 @@ QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and 
 - A client needs the server's PID and channel ID to connect, which is why the server prints both when it starts.
 - I time with a monotonic clock because wall-clock time can jump and would throw off a measurement.
 - The median looked great, but p95, p99 and max showed the spikes. For real-time work the tail matters more than the average.
-- Moving the client and server to different CPUs made the same code about 40x slower.
-- I saw millisecond outliers even when everything was pinned, so a VM can't back up real-time claims. I wrote down what these numbers don't prove.
+- Moving the client and server to different CPUs made the same code about 45x slower.
+- I saw outliers close to a millisecond even when everything was pinned, so a VM can't back up real-time claims. I wrote down what these numbers don't prove.
 - Cross-compiling for QNX needed a CMake toolchain file that reads `QNX_HOST` and `QNX_TARGET`.
 - A signal makes a blocked MsgReceive return with EINTR, so that's how a waiting server notices Ctrl+C and can shut down cleanly.
 

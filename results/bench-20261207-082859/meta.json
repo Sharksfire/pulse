@@ -1,0 +1,16 @@
+{
+    "date":  "2026-12-07T08:28:59.2811937-05:00",
+    "commit":  "f1bf770",
+    "working_tree_dirty":  false,
+    "target":  "qnxuser@192.168.122.242",
+    "uname":  "QNX qnxqemu 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64",
+    "pulse_version":  "Pulse 0.5.0",
+    "reps":  5,
+    "samples_per_run":  100000,
+    "timeout_ms":  1000,
+    "configs":  [
+                    "unpinned",
+                    "same-cpu(0,0)",
+                    "different-cpus(0,1)"
+                ]
+}

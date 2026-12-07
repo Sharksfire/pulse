@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 380" width="720" height="380" role="img" aria-labelledby="t d" font-family="Segoe UI, Helvetica, Arial, sans-serif">
 <title id="t">Pulse round-trip latency by configuration</title>
-<desc id="d">Median, p95 and p99 round-trip time in microseconds on a log scale, worst of 5 runs per configuration. Unpinned: 1.7, 34.5, 56.2. Same CPU: 1.8, 2.4, 2.9. Different CPUs: 69.1, 133.2, 217.4.</desc>
+<desc id="d">Median, p95 and p99 round-trip time in microseconds on a log scale, worst of 5 runs per configuration. Unpinned: 1.8, 31.6, 45.4. Same CPU: 1.3, 1.6, 1.7. Different CPUs: 62.7, 103.4, 145.8.</desc>
 <rect width="720" height="380" fill="#ffffff"/>
 <text x="24" y="30" font-size="16" font-weight="600" fill="#191919">Round-trip latency by configuration</text>
 <text x="24" y="50" font-size="12" fill="#666666">Microseconds, log scale. Worst of 5 runs, 100,000 round trips per run, QNX 8.0 VM.</text>
@@ -14,26 +14,26 @@
 <text x="680.0" y="348" font-size="11" fill="#666666" text-anchor="middle">1000</text>
 <text x="425" y="372" font-size="11" fill="#666666" text-anchor="middle">µs</text>
 <text x="158" y="117.3" font-size="12" fill="#191919" text-anchor="end">unpinned</text>
-<path d="M170,79.3 H206.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#257de0"/>
-<text x="216.0" y="93.3" font-size="11" fill="#191919">1.718</text>
-<path d="M170,103.3 H427.3 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#f47230"/>
-<text x="437.3" y="117.3" font-size="11" fill="#191919">34.453</text>
-<path d="M170,127.3 H463.5 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#00b894"/>
-<text x="473.5" y="141.3" font-size="11" fill="#191919">56.24</text>
+<path d="M170,79.3 H209.9 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#257de0"/>
+<text x="219.9" y="93.3" font-size="11" fill="#191919">1.812</text>
+<path d="M170,103.3 H420.9 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#f47230"/>
+<text x="430.9" y="117.3" font-size="11" fill="#191919">31.59</text>
+<path d="M170,127.3 H447.7 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#00b894"/>
+<text x="457.7" y="141.3" font-size="11" fill="#191919">45.407</text>
 <text x="158" y="204.0" font-size="12" fill="#191919" text-anchor="end">same CPU (0,0)</text>
-<path d="M170,166.0 H209.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#257de0"/>
-<text x="219.0" y="180.0" font-size="11" fill="#191919">1.791</text>
-<path d="M170,190.0 H230.3 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#f47230"/>
-<text x="240.3" y="204.0" font-size="11" fill="#191919">2.39</text>
-<path d="M170,214.0 H245.6 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#00b894"/>
-<text x="255.6" y="228.0" font-size="11" fill="#191919">2.94</text>
+<path d="M170,166.0 H183.5 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#257de0"/>
+<text x="193.5" y="180.0" font-size="11" fill="#191919">1.268</text>
+<path d="M170,190.0 H201.2 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#f47230"/>
+<text x="211.2" y="204.0" font-size="11" fill="#191919">1.611</text>
+<path d="M170,214.0 H205.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#00b894"/>
+<text x="215.0" y="228.0" font-size="11" fill="#191919">1.696</text>
 <text x="158" y="290.7" font-size="12" fill="#191919" text-anchor="end">different CPUs (0,1)</text>
-<path d="M170,252.7 H478.7 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#257de0"/>
-<text x="488.7" y="266.7" font-size="11" fill="#191919">69.062</text>
-<path d="M170,276.7 H527.2 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#f47230"/>
-<text x="537.2" y="290.7" font-size="11" fill="#191919">133.203</text>
-<path d="M170,300.7 H563.3 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#00b894"/>
-<text x="573.3" y="314.7" font-size="11" fill="#191919">217.413</text>
+<path d="M170,252.7 H471.5 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#257de0"/>
+<text x="481.5" y="266.7" font-size="11" fill="#191919">62.665</text>
+<path d="M170,276.7 H508.4 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#f47230"/>
+<text x="518.4" y="290.7" font-size="11" fill="#191919">103.365</text>
+<path d="M170,300.7 H533.9 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 H170 z" fill="#00b894"/>
+<text x="543.9" y="314.7" font-size="11" fill="#191919">145.828</text>
 <rect x="430" y="14" width="10" height="10" rx="2" fill="#257de0"/>
 <text x="445" y="23" font-size="11" fill="#191919">median</text>
 <rect x="515" y="14" width="10" height="10" rx="2" fill="#f47230"/>
