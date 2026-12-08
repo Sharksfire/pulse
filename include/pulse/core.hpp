@@ -26,11 +26,31 @@ struct ClientArgs {
     int channel = 0;
     Config config;
     Format format = Format::text;
+    unsigned priority = 0;  // 0 = leave the priority alone
+};
+
+// What "--server" needs.
+struct ServerArgs {
+    unsigned priority = 0;       // 0 = leave the priority alone
+    bool fixed_priority = false; // channel does not take on the client's priority
+};
+
+// What "--hog" needs. The hog spins for busy_ms, sleeps for idle_ms, and repeats
+// until it has run for "seconds" seconds.
+struct HogArgs {
+    unsigned priority = 0;  // 0 = leave the priority alone
+    unsigned seconds = 10;
+    unsigned busy_ms = 5;
+    unsigned idle_ms = 5;
 };
 
 // args is everything after "--client". Throws std::invalid_argument or
 // std::out_of_range if something is missing or wrong.
 ClientArgs parse_client_args(const std::vector<std::string>& args);
+
+// args is everything after "--server" or "--hog". Same exceptions as above.
+ServerArgs parse_server_args(const std::vector<std::string>& args);
+HogArgs parse_hog_args(const std::vector<std::string>& args);
 
 unsigned number(const char* text, unsigned min, unsigned max);
 void log(const char* level, const std::string& message);

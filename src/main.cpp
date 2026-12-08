@@ -17,20 +17,28 @@ void usage() {
     std::cout << "Usage:\n"
                  "  pulse --info\n"
                  "  pulse --version\n"
-                 "  pulse --server\n"
-                 "  pulse --client PID CHANNEL [--count N] [--timeout-ms N] [--json | --csv | --histogram]\n"
+                 "  pulse --server [--priority N] [--fixed-priority]\n"
+                 "  pulse --client PID CHANNEL [--count N] [--timeout-ms N] [--priority N]\n"
+                 "                 [--json | --csv | --histogram]\n"
+                 "  pulse --hog [--priority N] [--seconds N] [--busy-ms N] [--idle-ms N]\n"
                  "\n"
                  "Defaults: --count 100, --timeout-ms 1000. The older form\n"
-                 "PID CHANNEL [COUNT] [TIMEOUT_MS] still works.\n";
+                 "PID CHANNEL [COUNT] [TIMEOUT_MS] still works.\n"
+                 "Priorities are 1 to 255. --fixed-priority stops the server taking on\n"
+                 "the client's priority. The hog spins for --busy-ms, sleeps for --idle-ms,\n"
+                 "and repeats for --seconds (defaults 5, 5 and 10).\n";
 }
 
 }  // namespace
 
 #ifdef __QNXNTO__
+#include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/neutrino.h>
 #include <sys/netmgr.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace {
@@ -47,7 +55,8 @@ struct Reply   { std::uint32_t signature, sequence; };
 
 // RAII wrappers so the channel / connection are always released.
 struct Channel {
-    int id = ChannelCreate(0);
+    int id;
+    explicit Channel(unsigned flags) : id(ChannelCreate(flags)) {}
     ~Channel() { if (id >= 0) ChannelDestroy(id); }
 };
 
@@ -55,6 +64,26 @@ struct Connection {
     int id;
     ~Connection() { if (id >= 0) ConnectDetach(id); }
 };
+
+// The priority of the calling thread. (The pthread functions return the error
+// number instead of setting errno.)
+int current_priority() {
+    int policy = 0;
+    struct sched_param param{};
+    const int rc = pthread_getschedparam(pthread_self(), &policy, &param);
+    if (rc != 0)
+        throw std::runtime_error(std::string("pthread_getschedparam: ") + std::strerror(rc));
+    return param.sched_priority;
+}
+
+// Changes the priority of the calling thread. 0 means leave it as it is.
+void set_priority(unsigned priority) {
+    if (priority == 0)
+        return;
+    const int rc = pthread_setschedprio(pthread_self(), static_cast<int>(priority));
+    if (rc != 0)
+        throw std::runtime_error(std::string("pthread_setschedprio: ") + std::strerror(rc));
+}
 
 // Set by the signal handler, checked by the server loop. A signal makes
 // MsgReceive() return EINTR, so a server that is waiting wakes up and sees it.
@@ -73,12 +102,21 @@ void install_signal_handlers() {
 
 // Echo server: receive a Request, validate it, reply with the same sequence number.
 // Ctrl+C (SIGINT) or kill (SIGTERM) stops it and the channel is destroyed on the way out.
-void server() {
-    Channel channel;
+//
+// By default QNX raises the server to the priority of the client it is working for
+// (priority inheritance). With --fixed-priority the channel is created with
+// _NTO_CHF_FIXED_PRIORITY and the server keeps its own priority instead.
+void server(const pulse::ServerArgs& args) {
+    Channel channel(args.fixed_priority ? _NTO_CHF_FIXED_PRIORITY : 0);
     if (channel.id < 0)
         fail("ChannelCreate");
+    set_priority(args.priority);
     install_signal_handlers();
     std::cout << "Server PID: " << getpid() << " channel: " << channel.id << std::endl;
+    std::cout << "Server priority: " << current_priority()
+              << (args.fixed_priority ? " (fixed, does not inherit)"
+                                      : " (inherits the client's priority)")
+              << std::endl;
 
     while (!stop_requested) {
         union {
@@ -111,11 +149,39 @@ void server() {
     std::cout << "Server stopped" << std::endl;
 }
 
+// Competes for the CPU: spins for busy_ms, sleeps for idle_ms, repeats for the given
+// number of seconds. It stops early on Ctrl+C or kill. The sleeps matter: a hog that
+// never slept, running above the server's priority, would starve the server for good.
+void hog(const pulse::HogArgs& args) {
+    install_signal_handlers();
+    set_priority(args.priority);
+    std::cout << "Hog PID: " << getpid() << " priority: " << current_priority() << ", busy " << args.busy_ms
+              << " ms, idle " << args.idle_ms << " ms, for " << args.seconds << " s"
+              << std::endl;
+
+    const std::uint64_t end = pulse::now_ns() + std::uint64_t{args.seconds} * 1000000000ULL;
+    while (!stop_requested && pulse::now_ns() < end) {
+        const std::uint64_t busy_until = pulse::now_ns() + std::uint64_t{args.busy_ms} * 1000000ULL;
+        while (!stop_requested && pulse::now_ns() < busy_until) {
+        }
+        if (args.idle_ms > 0) {
+            struct timespec idle{};
+            idle.tv_sec = args.idle_ms / 1000;
+            idle.tv_nsec = static_cast<long>(args.idle_ms % 1000) * 1000000L;
+            nanosleep(&idle, nullptr);  // a signal ends the sleep early; the loop checks it
+        }
+    }
+    std::cout << "Hog stopped" << std::endl;
+}
+
 // Latency client: time MsgSend() round trips to the server and print statistics.
-void client(int pid, int chid, pulse::Config cfg, Format format) {
-    Connection conn{ConnectAttach(ND_LOCAL_NODE, pid, chid, _NTO_SIDE_CHANNEL, 0)};
+void client(const pulse::ClientArgs& args) {
+    const pulse::Config& cfg = args.config;
+    const Format format = args.format;
+    Connection conn{ConnectAttach(ND_LOCAL_NODE, args.pid, args.channel, _NTO_SIDE_CHANNEL, 0)};
     if (conn.id < 0)
         fail("ConnectAttach");
+    set_priority(args.priority);
 
     const std::uint64_t timeout_ns = static_cast<std::uint64_t>(cfg.timeout_ms) * 1000000ULL;
 
@@ -168,12 +234,14 @@ void client(int pid, int chid, pulse::Config cfg, Format format) {
     if (format == Format::json) {
         std::cout << "{\"samples\":" << samples.size()
                   << ",\"warmup\":" << warmup_exchanges
+                  << ",\"priority\":" << current_priority()
                   << ",\"min_us\":" << s.min << ",\"median_us\":" << s.median
                   << ",\"p95_us\":" << s.p95 << ",\"p99_us\":" << s.p99
                   << ",\"max_us\":" << s.max << ",\"mean_us\":" << s.mean << "}\n";
         return;
     }
     std::cout << "Samples: " << samples.size() << "\n"
+              << "Client priority: " << current_priority() << "\n"
               << "Method: MsgSend only (timeout setup excluded), "
               << warmup_exchanges << " warm-up exchanges\n"
               << "Round trip (us): min=" << s.min << " median=" << s.median
@@ -199,17 +267,27 @@ int main(int argc, char** argv) {
             pulse::info();
         } else if (cmd == "--help" && rest.empty()) {
             usage();
-        } else if (cmd == "--server" && rest.empty()) {
+        } else if (cmd == "--server") {
+            const pulse::ServerArgs a = pulse::parse_server_args(rest);
 #ifdef __QNXNTO__
-            server();
+            server(a);
 #else
+            (void)a;
             throw std::runtime_error("--server needs QNX");
+#endif
+        } else if (cmd == "--hog") {
+            const pulse::HogArgs a = pulse::parse_hog_args(rest);
+#ifdef __QNXNTO__
+            hog(a);
+#else
+            (void)a;
+            throw std::runtime_error("--hog needs QNX");
 #endif
         } else if (cmd == "--client") {
             // Checked on every platform, so bad arguments get a clear error anywhere.
             const pulse::ClientArgs a = pulse::parse_client_args(rest);
 #ifdef __QNXNTO__
-            client(a.pid, a.channel, a.config, a.format);
+            client(a);
 #else
             (void)a;
             throw std::runtime_error("--client needs QNX");

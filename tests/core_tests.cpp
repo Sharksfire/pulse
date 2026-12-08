@@ -117,6 +117,49 @@ void test_client_args() {
           "too many bare numbers");
 }
 
+void test_priority_args() {
+    const auto c = pulse::parse_client_args({"1234", "5", "--priority", "30"});
+    check(c.priority == 30, "client priority");
+    check(pulse::parse_client_args({"1234", "5"}).priority == 0, "client priority defaults to unset");
+    check(throws([] { pulse::parse_client_args({"1234", "5", "--priority", "0"}); }),
+          "client priority below 1");
+    check(throws([] { pulse::parse_client_args({"1234", "5", "--priority", "256"}); }),
+          "client priority above 255");
+    check(throws([] { pulse::parse_client_args({"1234", "5", "--priority"}); }),
+          "client priority without a value");
+    check(throws([] {
+              pulse::parse_client_args({"1234", "5", "--priority", "5", "--priority", "6"});
+          }),
+          "client priority given twice");
+
+    const auto s0 = pulse::parse_server_args({});
+    check(s0.priority == 0 && !s0.fixed_priority, "server defaults");
+    const auto s1 = pulse::parse_server_args({"--priority", "10", "--fixed-priority"});
+    check(s1.priority == 10 && s1.fixed_priority, "server priority and fixed priority");
+    const auto s2 = pulse::parse_server_args({"--fixed-priority"});
+    check(s2.priority == 0 && s2.fixed_priority, "fixed priority alone");
+    check(throws([] { pulse::parse_server_args({"--fixed-priority", "--fixed-priority"}); }),
+          "fixed priority given twice");
+    check(throws([] { pulse::parse_server_args({"--priority", "x"}); }),
+          "server priority is not a number");
+    check(throws([] { pulse::parse_server_args({"--bogus"}); }), "server unknown option");
+    check(throws([] { pulse::parse_server_args({"1234"}); }), "server stray argument");
+
+    const auto h0 = pulse::parse_hog_args({});
+    check(h0.priority == 0 && h0.seconds == 10 && h0.busy_ms == 5 && h0.idle_ms == 5,
+          "hog defaults");
+    const auto h1 = pulse::parse_hog_args(
+        {"--priority", "20", "--seconds", "30", "--busy-ms", "8", "--idle-ms", "0"});
+    check(h1.priority == 20 && h1.seconds == 30 && h1.busy_ms == 8 && h1.idle_ms == 0,
+          "hog options, including an idle time of 0");
+    check(throws([] { pulse::parse_hog_args({"--seconds", "0"}); }), "hog seconds below 1");
+    check(throws([] { pulse::parse_hog_args({"--seconds", "3601"}); }), "hog seconds above limit");
+    check(throws([] { pulse::parse_hog_args({"--busy-ms", "0"}); }), "hog busy time below 1");
+    check(throws([] { pulse::parse_hog_args({"--idle-ms", "1001"}); }), "hog idle time above limit");
+    check(throws([] { pulse::parse_hog_args({"--busy-ms"}); }), "hog option without a value");
+    check(throws([] { pulse::parse_hog_args({"--bogus"}); }), "hog unknown option");
+}
+
 void test_histogram() {
     check(pulse::histogram({}).empty(), "no samples, no buckets");
 
@@ -187,6 +230,7 @@ int main() {
     test_number();
     test_summarize();
     test_client_args();
+    test_priority_args();
     test_histogram();
     test_clock();
 

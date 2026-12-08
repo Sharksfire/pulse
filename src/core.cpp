@@ -23,12 +23,33 @@ unsigned number(const char* text, unsigned min, unsigned max) {
     return static_cast<unsigned>(n);
 }
 
+namespace {
+
+// The value after an option such as "--count 5". Moves i onto the value.
+const std::string& option_value(const std::vector<std::string>& args, std::size_t& i) {
+    if (i + 1 >= args.size())
+        throw std::invalid_argument(args[i] + " needs a value");
+    return args[++i];
+}
+
+// Reads a number for an option that may only be given once.
+void set_number(unsigned& target, bool& seen, const std::string& name,
+                const std::string& value, unsigned min, unsigned max) {
+    if (seen)
+        throw std::invalid_argument(name + " given twice");
+    target = number(value.c_str(), min, max);
+    seen = true;
+}
+
+}  // namespace
+
 ClientArgs parse_client_args(const std::vector<std::string>& args) {
     ClientArgs out;
     std::vector<std::string> positional;
     bool format_set = false;
     bool count_set = false;
     bool timeout_set = false;
+    bool priority_set = false;
 
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string& a = args[i];
@@ -40,21 +61,12 @@ ClientArgs parse_client_args(const std::vector<std::string>& args) {
             out.format = (a == "--json")  ? Format::json
                          : (a == "--csv") ? Format::csv
                                           : Format::histogram;
-        } else if (a == "--count" || a == "--timeout-ms") {
-            if (i + 1 >= args.size())
-                throw std::invalid_argument(a + " needs a value");
-            const std::string& value = args[++i];
-            if (a == "--count") {
-                if (count_set)
-                    throw std::invalid_argument("--count given twice");
-                out.config.count = number(value.c_str(), 1, 100000);
-                count_set = true;
-            } else {
-                if (timeout_set)
-                    throw std::invalid_argument("--timeout-ms given twice");
-                out.config.timeout_ms = number(value.c_str(), 1, 60000);
-                timeout_set = true;
-            }
+        } else if (a == "--count") {
+            set_number(out.config.count, count_set, a, option_value(args, i), 1, 100000);
+        } else if (a == "--timeout-ms") {
+            set_number(out.config.timeout_ms, timeout_set, a, option_value(args, i), 1, 60000);
+        } else if (a == "--priority") {
+            set_number(out.priority, priority_set, a, option_value(args, i), 1, 255);
         } else if (a.rfind("--", 0) == 0) {
             throw std::invalid_argument("Unknown option: " + a);
         } else {
@@ -66,7 +78,8 @@ ClientArgs parse_client_args(const std::vector<std::string>& args) {
     // TIMEOUT_MS as bare numbers after them, so that still works.
     if (positional.size() < 2 || positional.size() > 4)
         throw std::invalid_argument(
-            "Usage: --client PID CHANNEL [--count N] [--timeout-ms N] [--json|--csv|--histogram]");
+            "Usage: --client PID CHANNEL [--count N] [--timeout-ms N] [--priority N] "
+            "[--json|--csv|--histogram]");
 
     out.pid = static_cast<int>(number(positional[0].c_str(), 1, 2147483647));
     out.channel = static_cast<int>(number(positional[1].c_str(), 0, 2147483647));
@@ -80,6 +93,44 @@ ClientArgs parse_client_args(const std::vector<std::string>& args) {
         if (timeout_set)
             throw std::invalid_argument("TIMEOUT_MS given twice");
         out.config.timeout_ms = number(positional[3].c_str(), 1, 60000);
+    }
+    return out;
+}
+
+ServerArgs parse_server_args(const std::vector<std::string>& args) {
+    ServerArgs out;
+    bool priority_set = false;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        if (a == "--fixed-priority") {
+            if (out.fixed_priority)
+                throw std::invalid_argument("--fixed-priority given twice");
+            out.fixed_priority = true;
+        } else if (a == "--priority") {
+            set_number(out.priority, priority_set, a, option_value(args, i), 1, 255);
+        } else {
+            throw std::invalid_argument("Usage: --server [--priority N] [--fixed-priority]");
+        }
+    }
+    return out;
+}
+
+HogArgs parse_hog_args(const std::vector<std::string>& args) {
+    HogArgs out;
+    bool priority_set = false, seconds_set = false, busy_set = false, idle_set = false;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        if (a == "--priority")
+            set_number(out.priority, priority_set, a, option_value(args, i), 1, 255);
+        else if (a == "--seconds")
+            set_number(out.seconds, seconds_set, a, option_value(args, i), 1, 3600);
+        else if (a == "--busy-ms")
+            set_number(out.busy_ms, busy_set, a, option_value(args, i), 1, 1000);
+        else if (a == "--idle-ms")
+            set_number(out.idle_ms, idle_set, a, option_value(args, i), 0, 1000);
+        else
+            throw std::invalid_argument(
+                "Usage: --hog [--priority N] [--seconds N] [--busy-ms N] [--idle-ms N]");
     }
     return out;
 }
