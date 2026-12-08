@@ -4,7 +4,7 @@ Round-trip latency of a native QNX MsgSend -> MsgReceive -> MsgReply exchange be
 on the same node. Preliminary measurements from a virtual machine; **not** a real-time guarantee.
 
 ## Conditions
-- Date: 2026-12-06
+- Date: 2026-12-06 (Methods A and B), 2026-12-07 (CPU placement runs)
 - Target: QNX SDP 8.0.0, x86pc, run under QEMU/KVM inside WSL2 (4 vCPUs, 4 GB RAM, `--cpu host`)
 - Build: Debug, QCC 12.2.0; 8-byte request and 8-byte reply
 - Server and client started over SSH, default priority, no CPU pinning
@@ -29,24 +29,23 @@ on the same node. Preliminary measurements from a virtual machine; **not** a rea
 - Removing TimerTimeout from the timed region did not change the median or P95 materially.
 - Median ~2 us but mean ~9 us means a minority of exchanges is much slower than the rest.
 
-## CPU placement experiment (v0.4.0)
+## CPU placement experiment (v0.5.0)
 5 repetitions x 100,000 samples per configuration, run with `scripts/Run-Benchmark.ps1`.
-Raw per-run data and metadata: `results/bench-20261207-021857/` (runs.csv, summary.csv, meta.json).
+Raw per-run data and metadata: `results/bench-20261207-082859/` (runs.csv, summary.csv, meta.json).
 Pinning uses the QNX `on -C <cpu>` utility. Ranges are min-max across the 5 repetitions.
 
 | Configuration | Median us | P95 us | P99 us (worst run) | Max us (worst run) |
 |---|---:|---:|---:|---:|
-| Unpinned | 1.617 - 1.718 | 31.082 - 34.453 | 56.24 | 643.733 |
-| Same CPU (server 0, client 0) | 1.245 - 1.791 | 1.436 - 2.390 | 2.94 | 1444.868 |
-| Different CPUs (server 0, client 1) | 62.481 - 69.062 | 114.352 - 133.203 | 217.413 | 2789.403 |
+| Unpinned | 1.638 - 1.812 | 26.196 - 31.590 | 45.407 | 1396.574 |
+| Same CPU (server 0, client 0) | 1.260 - 1.268 | 1.284 - 1.611 | 1.696 | 846.616 |
+| Different CPUs (server 0, client 1) | 54.750 - 62.665 | 77.743 - 103.365 | 145.828 | 2714.593 |
 
 ### Findings
-- With both processes on one CPU the tail disappears: P95 was at most 2.39 us in all five runs.
-- With the processes on different CPUs every exchange is slow (median 62-69 us).
+- With both processes on one CPU the tail disappears: P95 was at most 1.61 us in all five runs.
+- With the processes on different CPUs every exchange is slow (median 55-63 us).
 - Unpinned runs are a mixture of the two cases, which produces the bimodal distribution seen earlier.
 - This is consistent with a cross-vCPU wake-up cost inside the VM (an idle vCPU must be woken through the
   hypervisor). That mechanism is inferred, not directly measured, and was not tested on bare metal.
-- Millisecond-scale maxima occur in every configuration, including pinned, so they come from VM or host
+- Maxima close to or above a millisecond occur in every configuration, including pinned, so they come from VM or host
   scheduling rather than from the IPC path. These results say nothing about worst-case (hard real-time) guarantees.
-- The runs were taken on an uncommitted working tree on top of commit 1ef32c9 (see meta.json); the code is
-  identical to what is committed in v0.4.0.
+- The runs were taken on a clean working tree at commit f1bf770 (see meta.json).
