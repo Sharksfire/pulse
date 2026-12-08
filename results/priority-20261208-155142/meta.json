@@ -1,0 +1,23 @@
+{
+    "date":  "2026-12-08T15:51:42.5924650-05:00",
+    "commit":  "12f035e",
+    "working_tree_dirty":  false,
+    "target":  "qnxuser@192.168.122.242",
+    "uname":  "QNX qnxqemu 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64",
+    "pulse_version":  "Pulse 0.7.0",
+    "reps":  5,
+    "samples_per_run":  100000,
+    "timeout_ms":  1000,
+    "server_priority":  10,
+    "hog_priority":  20,
+    "client_priority":  30,
+    "hog_busy_ms":  9,
+    "hog_idle_ms":  1,
+    "cpu":  0,
+    "scenarios":  [
+                      "baseline",
+                      "fixed-no-hog",
+                      "hog-inherit",
+                      "hog-fixed-priority"
+                  ]
+}

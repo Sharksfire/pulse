@@ -52,6 +52,25 @@ This is one unpinned run of 100,000 round trips, drawn from the client's `--csv`
 
 The distribution is not one peak. There are several separate clusters, from about 1 to 2 us up to about 40 us, plus a thin tail beyond that. A median and a p95 on their own hide that shape. I haven't worked out what causes the clusters, so I'm not claiming a reason.
 
+### Priority experiment
+
+![Latency by scenario for the priority experiment](docs/priority.png)
+
+A server can be created with `_NTO_CHF_FIXED_PRIORITY`, which turns off priority inheritance. I wanted to see what that does to a client when a busy lower-priority thread is on the same CPU. I ran four scenarios, all pinned to CPU 0, with the server at priority 10, a hog at 20 and the client at 30. The hog spins for 9 ms, then sleeps for 1 ms, and repeats. Each scenario is 5 runs of 100,000 round trips, and the chart shows the worst of the 5 runs for each metric.
+
+| Scenario | Median | p99 | Mean | Max |
+|---|---|---|---|---|
+| baseline | 1.687 us | 2.543 us | 1.844 us | 873 us |
+| fixed-no-hog | 1.669 us | 2.356 us | 1.805 us | 828 us |
+| hog-inherit | 1.593 us | 2.316 us | 1.707 us | 1000 us |
+| hog-fixed-priority | 1.553 us | 2.392 us | 10.613 us | 10309 us |
+
+With the normal server, the hog changed nothing I could measure. With the fixed-priority server, the mean went up about 6x and the max reached about 10 ms. That is consistent with the server sometimes waiting out one of the hog's 9 ms bursts, although I didn't trace individual stuck round trips.
+
+The median and p99 didn't move, because fewer than 1% of round trips got stuck. Only the mean and the max show it. A summary that stopped at the median or p99 would have missed this completely.
+
+This ran in the same VM as everything else, so it shows that the effect exists, not how big it would be on real hardware. I changed one setup, so I can't say how it varies with other priorities or burst lengths. The script is `scripts/Run-Priority.ps1`.
+
 ## Build and run
 
 You need the QNX SDP and a QNX target (I use a VM under QEMU). The SDK and images aren't in this repo. Get them from QNX under their license terms.
@@ -97,7 +116,7 @@ ctest --test-dir build-linux
 
 <!-- Update this if I change the QNX version or my setup. -->
 
-QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and Ninja. The plot script was run with Python 3 and matplotlib on Ubuntu 24.04 under WSL.
+QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and Ninja. The plot script was run with Python 3 and matplotlib on Ubuntu 24.04 under WSL. The priority experiment sets thread priorities with `pthread_setschedprio`, which works for the unprivileged `qnxuser` account on this image.
 
 ## What I learned
 
@@ -110,6 +129,8 @@ QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and 
 - I saw outliers close to a millisecond even when everything was pinned, so a VM can't back up real-time claims. I wrote down what these numbers don't prove.
 - Cross-compiling for QNX needed a CMake toolchain file that reads `QNX_HOST` and `QNX_TARGET`.
 - A signal makes a blocked MsgReceive return with EINTR, so that's how a waiting server notices Ctrl+C and can shut down cleanly.
+- With a fixed-priority server, a higher-priority client can get stuck behind a lower-priority thread that is hogging the CPU. The median and p99 didn't change, and the mean and max did.
+- Setting thread priorities on QNX uses `pthread_setschedprio`, and these calls return an error number instead of setting `errno`.
 
 ## What's next
 
@@ -118,6 +139,8 @@ QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and 
 - Run the same tests on real hardware to see how much of the cross-CPU cost is the VM.
 - Compare message counts and sizes, and look at priority inheritance between client and server.
 - Add a config file.
+- Compare message counts and sizes.
+- Make the server multi-threaded and measure it with several clients at once.
 
 ## License
 
