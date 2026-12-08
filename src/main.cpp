@@ -18,7 +18,7 @@ void usage() {
                  "  pulse --info\n"
                  "  pulse --version\n"
                  "  pulse --server\n"
-                 "  pulse --client PID CHANNEL [--count N] [--timeout-ms N] [--json | --csv]\n"
+                 "  pulse --client PID CHANNEL [--count N] [--timeout-ms N] [--json | --csv | --histogram]\n"
                  "\n"
                  "Defaults: --count 100, --timeout-ms 1000. The older form\n"
                  "PID CHANNEL [COUNT] [TIMEOUT_MS] still works.\n";
@@ -155,6 +155,11 @@ void client(int pid, int chid, pulse::Config cfg, Format format) {
         std::cout << "sequence,latency_ns\n";
         for (std::size_t i = 0; i < samples.size(); ++i)
             std::cout << i << ',' << samples[i] << '\n';
+        return;
+    }
+
+    if (format == Format::histogram) {
+        pulse::print_histogram(std::cout, pulse::histogram(samples));
         return;
     }
 

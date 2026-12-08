@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <iomanip>
 #include <iostream>
 #include <numeric>
 #include <stdexcept>
@@ -32,11 +33,13 @@ ClientArgs parse_client_args(const std::vector<std::string>& args) {
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string& a = args[i];
 
-        if (a == "--json" || a == "--csv") {
+        if (a == "--json" || a == "--csv" || a == "--histogram") {
             if (format_set)
-                throw std::invalid_argument("Use only one of --json and --csv");
+                throw std::invalid_argument("Use only one of --json, --csv and --histogram");
             format_set = true;
-            out.format = (a == "--json") ? Format::json : Format::csv;
+            out.format = (a == "--json")  ? Format::json
+                         : (a == "--csv") ? Format::csv
+                                          : Format::histogram;
         } else if (a == "--count" || a == "--timeout-ms") {
             if (i + 1 >= args.size())
                 throw std::invalid_argument(a + " needs a value");
@@ -63,7 +66,7 @@ ClientArgs parse_client_args(const std::vector<std::string>& args) {
     // TIMEOUT_MS as bare numbers after them, so that still works.
     if (positional.size() < 2 || positional.size() > 4)
         throw std::invalid_argument(
-            "Usage: --client PID CHANNEL [--count N] [--timeout-ms N] [--json|--csv]");
+            "Usage: --client PID CHANNEL [--count N] [--timeout-ms N] [--json|--csv|--histogram]");
 
     out.pid = static_cast<int>(number(positional[0].c_str(), 1, 2147483647));
     out.channel = static_cast<int>(number(positional[1].c_str(), 0, 2147483647));
@@ -110,6 +113,65 @@ Stats summarize(std::vector<std::uint64_t> s) {
 
     return {s.front() / 1000.0, percentile(500), percentile(950),
             percentile(990),    s.back() / 1000.0, mean};
+}
+
+namespace {
+
+// Bucket n starts at (4 + n % 4) << (n / 4): four buckets per doubling.
+std::uint64_t bucket_edge(std::size_t n) { return (4 + n % 4) << (n / 4); }
+
+std::size_t bucket_index(std::uint64_t ns) {
+    if (ns < 4)
+        return 0;  // bucket 0 also takes everything below its first edge
+    unsigned k = 2;  // k = floor(log2(ns))
+    while ((ns >> (k + 1)) != 0)
+        ++k;
+    // The two bits under the top bit pick one of the four buckets in this doubling.
+    return 4 * (k - 2) + ((ns >> (k - 2)) & 3);
+}
+
+}  // namespace
+
+std::vector<Bucket> histogram(const std::vector<std::uint64_t>& samples) {
+    std::vector<std::size_t> counts;
+    for (const std::uint64_t ns : samples) {
+        const std::size_t i = bucket_index(ns);
+        if (i >= counts.size())
+            counts.resize(i + 1, 0);
+        ++counts[i];
+    }
+
+    std::vector<Bucket> out;
+    for (std::size_t i = 0; i < counts.size(); ++i) {
+        if (counts[i] == 0)
+            continue;
+        out.push_back({i == 0 ? 0 : bucket_edge(i), bucket_edge(i + 1), counts[i]});
+    }
+    return out;
+}
+
+void print_histogram(std::ostream& out, const std::vector<Bucket>& buckets) {
+    std::size_t total = 0, biggest = 0;
+    for (const Bucket& b : buckets) {
+        total += b.count;
+        biggest = std::max(biggest, b.count);
+    }
+
+    out << "Latency histogram: " << total << " samples, log-spaced buckets\n"
+        << "  from_us     to_us      count   percent  cumulative\n";
+    constexpr std::size_t bar_width = 40;
+    std::size_t running = 0;
+    out << std::fixed;
+    for (const Bucket& b : buckets) {
+        running += b.count;
+        // Every bucket that has samples gets at least one '#', so the tail is visible.
+        const std::size_t bar = std::max<std::size_t>(1, b.count * bar_width / biggest);
+        out << std::setprecision(3) << std::setw(10) << b.lower_ns / 1000.0 << ' '
+            << std::setw(9) << b.upper_ns / 1000.0 << ' ' << std::setw(10) << b.count
+            << std::setprecision(2) << ' ' << std::setw(8) << 100.0 * b.count / total << '%'
+            << ' ' << std::setw(10) << 100.0 * running / total << "%  "
+            << std::string(bar, '#') << '\n';
+    }
 }
 
 void info() {

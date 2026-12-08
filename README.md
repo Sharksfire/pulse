@@ -44,6 +44,14 @@ Maximums close to or above a millisecond show up in every configuration, includi
 
 Raw data is in `results/`. The method and caveats are in `docs/benchmarks.md`. Each run's `meta.json` records the commit and target it used.
 
+### Latency distribution
+
+![Latency histogram and cumulative curve, unpinned](docs/latency-unpinned.png)
+
+This is one unpinned run of 100,000 round trips, drawn from the client's `--csv` output by `scripts/plot_latency.py`. The top panel is a histogram with log-spaced buckets, and the bottom panel is the cumulative curve with the median, p95, p99 and max marked.
+
+The distribution is not one peak. There are several separate clusters, from about 1 to 2 us up to about 40 us, plus a thin tail beyond that. A median and a p95 on their own hide that shape. I haven't worked out what causes the clusters, so I'm not claiming a reason.
+
 ## Build and run
 
 You need the QNX SDP and a QNX target (I use a VM under QEMU). The SDK and images aren't in this repo. Get them from QNX under their license terms.
@@ -62,9 +70,18 @@ On the QNX target:
 /tmp/pulse --client PID CHANNEL --count 1000 --timeout-ms 1000
 ```
 
-Use the PID and channel the server prints. `--count` is how many round trips to time (1 to 100000, default 100) and `--timeout-ms` is how long to wait for a reply (1 to 60000, default 1000). Add `--json` or `--csv` for machine-readable output. `/tmp/pulse --help` lists everything. The older form, `--client PID CHANNEL 1000 1000`, still works.
+Use the PID and channel the server prints. `--count` is how many round trips to time (1 to 100000, default 100) and `--timeout-ms` is how long to wait for a reply (1 to 60000, default 1000). Add `--histogram` for a latency histogram, or `--json` or `--csv` for machine-readable output. You can use only one of those three at a time. `/tmp/pulse --help` lists everything. The older form, `--client PID CHANNEL 1000 1000`, still works.
+
+The histogram uses log-spaced buckets with four buckets per doubling and fixed edges, so two runs can be compared bucket for bucket. Only buckets that have samples are printed.
 
 Stop the server with Ctrl+C or `kill`. It prints `Server stopped` and cleans up its channel.
+
+To draw a plot, save the CSV output and give it to the script. You need Python 3 with matplotlib:
+
+```
+/tmp/pulse --client PID CHANNEL --count 100000 --csv > latency.csv
+python3 scripts/plot_latency.py latency.csv -o latency.png --title "my run"
+```
 
 From Windows PowerShell, the scripts in `scripts/` build, deploy and run it: `Build-Pulse.ps1`, `Deploy-Pulse.ps1`, `Run-Pulse.ps1` and `Run-Benchmark.ps1`. Pass your VM address with `-Target`, because the default is a placeholder.
 
@@ -80,7 +97,7 @@ ctest --test-dir build-linux
 
 <!-- Update this if I change the QNX version or my setup. -->
 
-QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and Ninja.
+QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and Ninja. The plot script was run with Python 3 and matplotlib on Ubuntu 24.04 under WSL.
 
 ## What I learned
 
@@ -88,6 +105,7 @@ QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and 
 - A client needs the server's PID and channel ID to connect, which is why the server prints both when it starts.
 - I time with a monotonic clock because wall-clock time can jump and would throw off a measurement.
 - The median looked great, but p95, p99 and max showed the spikes. For real-time work the tail matters more than the average.
+- A histogram shows more than percentiles do. On a log time axis the unpinned run has several separate clusters, which a single median or p95 can't show.
 - Moving the client and server to different CPUs made the same code about 45x slower.
 - I saw outliers close to a millisecond even when everything was pinned, so a VM can't back up real-time claims. I wrote down what these numbers don't prove.
 - Cross-compiling for QNX needed a CMake toolchain file that reads `QNX_HOST` and `QNX_TARGET`.

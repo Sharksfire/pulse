@@ -1,7 +1,9 @@
 #include "pulse/core.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -86,6 +88,9 @@ void test_client_args() {
     check(c.pid == 1234 && c.channel == 0 && c.config.count == 10, "options first");
     check(c.format == pulse::Format::csv, "csv flag");
 
+    const auto h = pulse::parse_client_args({"1234", "5", "--histogram", "--count", "50"});
+    check(h.format == pulse::Format::histogram && h.config.count == 50, "histogram flag");
+
     // The older form with bare numbers still works.
     const auto d = pulse::parse_client_args({"1234", "5", "1000", "1000", "--json"});
     check(d.config.count == 1000 && d.config.timeout_ms == 1000, "bare count and timeout");
@@ -104,10 +109,70 @@ void test_client_args() {
           "unknown option");
     check(throws([] { pulse::parse_client_args({"1234", "5", "--json", "--csv"}); }),
           "two formats");
+    check(throws([] { pulse::parse_client_args({"1234", "5", "--csv", "--histogram"}); }),
+          "histogram and csv together");
     check(throws([] { pulse::parse_client_args({"1234", "5", "100", "--count", "200"}); }),
           "count given twice");
     check(throws([] { pulse::parse_client_args({"1234", "5", "1", "2", "3"}); }),
           "too many bare numbers");
+}
+
+void test_histogram() {
+    check(pulse::histogram({}).empty(), "no samples, no buckets");
+
+    // 1000 falls in [896, 1024), 1100 in [1024, 1280), 2000 in [1792, 2048).
+    const auto a = pulse::histogram({2000, 1000, 1100});
+    check(a.size() == 3, "three separate buckets");
+    check(a.size() == 3 && a[0].lower_ns == 896 && a[0].upper_ns == 1024 && a[0].count == 1,
+          "first bucket, and input order does not matter");
+    check(a.size() == 3 && a[1].lower_ns == 1024 && a[1].upper_ns == 1280, "second bucket");
+    check(a.size() == 3 && a[2].lower_ns == 1792 && a[2].upper_ns == 2048, "third bucket");
+
+    // 1300, 1400 and 1500 are all in [1280, 1536).
+    const auto b = pulse::histogram({1300, 1400, 1500});
+    check(b.size() == 1 && b[0].count == 3 && b[0].lower_ns == 1280 && b[0].upper_ns == 1536,
+          "samples in one bucket are counted together");
+
+    // A value on an edge belongs to the bucket that starts there.
+    const auto c = pulse::histogram({7, 8});
+    check(c.size() == 2 && c[0].lower_ns == 7 && c[0].upper_ns == 8 && c[1].lower_ns == 8 &&
+              c[1].upper_ns == 10,
+          "edge value goes in the bucket above it");
+
+    // Anything under the first edge goes in the lowest bucket, which starts at 0.
+    const auto d = pulse::histogram({0, 3});
+    check(d.size() == 1 && d[0].lower_ns == 0 && d[0].upper_ns == 5 && d[0].count == 2,
+          "tiny values share the lowest bucket");
+
+    // Every sample is counted once, and the buckets run in order with no gaps
+    // or overlaps.
+    std::vector<std::uint64_t> many;
+    for (std::uint64_t i = 1; i <= 5000; ++i)
+        many.push_back(i);
+    const auto e = pulse::histogram(many);
+    std::size_t total = 0;
+    bool ordered = true;
+    for (std::size_t i = 0; i < e.size(); ++i) {
+        total += e[i].count;
+        if (e[i].lower_ns >= e[i].upper_ns || (i > 0 && e[i].lower_ns != e[i - 1].upper_ns))
+            ordered = false;
+    }
+    check(total == many.size(), "bucket counts add up to the sample count");
+    check(ordered, "buckets are in order and touch each other");
+
+    // Largest bucket ratio stays at 1.25 or less, so the spacing really is log-like.
+    bool ratio_ok = true;
+    for (const auto& x : e)
+        if (x.lower_ns >= 4 && x.upper_ns * 4 > x.lower_ns * 5)
+            ratio_ok = false;
+    check(ratio_ok, "each bucket is at most 25% wider than its lower edge");
+
+    std::ostringstream text;
+    pulse::print_histogram(text, a);
+    const std::string t = text.str();
+    check(t.find("3 samples") != std::string::npos, "printed table has the sample count");
+    check(t.find("100.00%") != std::string::npos, "last cumulative value is 100%");
+    check(std::count(t.begin(), t.end(), '\n') == 5, "header (2 lines) plus one line per bucket");
 }
 
 void test_clock() {
@@ -122,6 +187,7 @@ int main() {
     test_number();
     test_summarize();
     test_client_args();
+    test_histogram();
     test_clock();
 
     if (failures != 0) {
