@@ -142,6 +142,13 @@ void test_priority_args() {
           "fixed priority given twice");
     check(throws([] { pulse::parse_server_args({"--priority", "x"}); }),
           "server priority is not a number");
+    check(s0.threads == 1, "server defaults to one thread");
+    check(pulse::parse_server_args({"--threads", "8"}).threads == 8, "server threads");
+    check(pulse::parse_server_args({"--threads", "64"}).threads == 64, "server threads upper limit");
+    check(throws([] { pulse::parse_server_args({"--threads", "0"}); }), "server zero threads");
+    check(throws([] { pulse::parse_server_args({"--threads", "65"}); }), "server too many threads");
+    check(throws([] { pulse::parse_server_args({"--threads", "2", "--threads", "3"}); }),
+          "server threads given twice");
     check(throws([] { pulse::parse_server_args({"--bogus"}); }), "server unknown option");
     check(throws([] { pulse::parse_server_args({"1234"}); }), "server stray argument");
 

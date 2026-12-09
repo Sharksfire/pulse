@@ -99,17 +99,19 @@ ClientArgs parse_client_args(const std::vector<std::string>& args) {
 
 ServerArgs parse_server_args(const std::vector<std::string>& args) {
     ServerArgs out;
-    bool priority_set = false;
+    bool priority_set = false, threads_set = false;
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string& a = args[i];
-        if (a == "--fixed-priority") {
+        if (a == "--threads") {
+            set_number(out.threads, threads_set, a, option_value(args, i), 1, 64);
+        } else if (a == "--fixed-priority") {
             if (out.fixed_priority)
                 throw std::invalid_argument("--fixed-priority given twice");
             out.fixed_priority = true;
         } else if (a == "--priority") {
             set_number(out.priority, priority_set, a, option_value(args, i), 1, 255);
         } else {
-            throw std::invalid_argument("Usage: --server [--priority N] [--fixed-priority]");
+            throw std::invalid_argument("Usage: --server [--priority N] [--fixed-priority] [--threads N]");
         }
     }
     return out;

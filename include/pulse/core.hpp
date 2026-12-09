@@ -33,6 +33,7 @@ struct ClientArgs {
 struct ServerArgs {
     unsigned priority = 0;       // 0 = leave the priority alone
     bool fixed_priority = false; // channel does not take on the client's priority
+    unsigned threads = 1;        // worker threads that receive on the one channel
 };
 
 // What "--hog" needs. The hog spins for busy_ms, sleeps for idle_ms, and repeats

@@ -17,7 +17,7 @@ void usage() {
     std::cout << "Usage:\n"
                  "  pulse --info\n"
                  "  pulse --version\n"
-                 "  pulse --server [--priority N] [--fixed-priority]\n"
+                 "  pulse --server [--priority N] [--fixed-priority] [--threads N]\n"
                  "  pulse --client PID CHANNEL [--count N] [--timeout-ms N] [--priority N]\n"
                  "                 [--json | --csv | --histogram]\n"
                  "  pulse --hog [--priority N] [--seconds N] [--busy-ms N] [--idle-ms N]\n"
@@ -25,13 +25,15 @@ void usage() {
                  "Defaults: --count 100, --timeout-ms 1000. The older form\n"
                  "PID CHANNEL [COUNT] [TIMEOUT_MS] still works.\n"
                  "Priorities are 1 to 255. --fixed-priority stops the server taking on\n"
-                 "the client's priority. The hog spins for --busy-ms, sleeps for --idle-ms,\n"
-                 "and repeats for --seconds (defaults 5, 5 and 10).\n";
+                 "the client's priority. --threads N (1 to 64) starts N server threads that\n"
+                 "all receive on the same channel (default 1). The hog spins for --busy-ms,\n"
+                 "sleeps for --idle-ms and repeats for --seconds (defaults 5, 5 and 10).\n";
 }
 
 }  // namespace
 
 #ifdef __QNXNTO__
+#include <atomic>
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
@@ -100,39 +102,34 @@ void install_signal_handlers() {
         fail("sigaction");
 }
 
-// Echo server: receive a Request, validate it, reply with the same sequence number.
-// Ctrl+C (SIGINT) or kill (SIGTERM) stops it and the channel is destroyed on the way out.
-//
-// By default QNX raises the server to the priority of the client it is working for
-// (priority inheritance). With --fixed-priority the channel is created with
-// _NTO_CHF_FIXED_PRIORITY and the server keeps its own priority instead.
-void server(const pulse::ServerArgs& args) {
-    Channel channel(args.fixed_priority ? _NTO_CHF_FIXED_PRIORITY : 0);
-    if (channel.id < 0)
-        fail("ChannelCreate");
-    set_priority(args.priority);
-    install_signal_handlers();
-    std::cout << "Server PID: " << getpid() << " channel: " << channel.id << std::endl;
-    std::cout << "Server priority: " << current_priority()
-              << (args.fixed_priority ? " (fixed, does not inherit)"
-                                      : " (inherits the client's priority)")
-              << std::endl;
+// Workers all call MsgReceive() on the same channel. QNX hands each message to one
+// of the threads that is waiting, so more threads means more requests in progress.
+struct Worker {
+    pthread_t thread{};
+    int channel = -1;
+    int priority = -1;          // the priority this thread ran at, for the report
+    unsigned long handled = 0;  // written by this thread only, read after it has joined
+};
 
-    while (!stop_requested) {
+std::atomic<bool> workers_stop{false};
+
+// Receive a Request, validate it, reply with the same sequence number.
+void serve_requests(Worker& worker) {
+    while (!workers_stop) {
         union {
             struct _pulse pulse_msg;
             Request request;
         } msg{};
         struct _msg_info info{};
 
-        const int rcvid = MsgReceive(channel.id, &msg, sizeof(msg), &info);
+        const int rcvid = MsgReceive(worker.channel, &msg, sizeof(msg), &info);
         if (rcvid < 0) {
             if (errno == EINTR)
-                continue;  // a signal: the loop condition checks stop_requested
+                continue;
             fail("MsgReceive");
         }
         if (rcvid == 0)
-            continue;  // a pulse, not a message: nothing to reply to
+            continue;  // a pulse (the shutdown wake-up): the loop checks workers_stop
 
         const bool well_formed = info.srcmsglen == sizeof(Request) &&
                                  info.msglen == sizeof(Request) &&
@@ -145,8 +142,84 @@ void server(const pulse::ServerArgs& args) {
         const Reply reply{magic, msg.request.sequence};
         if (MsgReply(rcvid, 0, &reply, sizeof(reply)) < 0 && errno != ESRCH)
             pulse::log("WARN", "Reply failed");
+        ++worker.handled;
     }
+}
+
+void* worker_main(void* arg) {
+    Worker& worker = *static_cast<Worker*>(arg);
+    try {
+        worker.priority = current_priority();
+        serve_requests(worker);
+    } catch (const std::exception& e) {
+        pulse::log("ERROR", e.what());
+        kill(getpid(), SIGTERM);  // wakes the main thread, which then shuts everything down
+    }
+    return nullptr;
+}
+
+// A worker that is waiting in MsgReceive() does not notice workers_stop, so send one
+// pulse per worker to wake each of them. A worker that is busy sees the flag when it
+// finishes its request instead, and the leftover pulse is dropped with the channel.
+void stop_workers(int channel, std::vector<Worker>& workers, std::size_t started) {
+    workers_stop = true;
+    Connection self{ConnectAttach(ND_LOCAL_NODE, 0, channel, _NTO_SIDE_CHANNEL, 0)};
+    if (self.id >= 0) {
+        for (std::size_t i = 0; i < started; ++i)
+            MsgSendPulse(self.id, -1, _PULSE_CODE_MINAVAIL, 0);
+    }
+    for (std::size_t i = 0; i < started; ++i)
+        pthread_join(workers[i].thread, nullptr);
+}
+
+// Echo server with --threads worker threads. Ctrl+C (SIGINT) or kill (SIGTERM) stops
+// it: the main thread waits for the signal, wakes the workers and joins them, and the
+// channel is destroyed on the way out.
+//
+// By default QNX raises a worker to the priority of the client it is working for
+// (priority inheritance). With --fixed-priority the channel is created with
+// _NTO_CHF_FIXED_PRIORITY and the workers keep their own priority instead.
+void server(const pulse::ServerArgs& args) {
+    Channel channel(args.fixed_priority ? _NTO_CHF_FIXED_PRIORITY : 0);
+    if (channel.id < 0)
+        fail("ChannelCreate");
+    set_priority(args.priority);  // the workers inherit it when they are created
+
+    // Block the signals here, before any thread exists, so every worker inherits the
+    // block and the signal can only be taken by the sigwait() below.
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGINT);
+    sigaddset(&signals, SIGTERM);
+    if (const int rc = pthread_sigmask(SIG_BLOCK, &signals, nullptr); rc != 0)
+        throw std::runtime_error(std::string("pthread_sigmask: ") + std::strerror(rc));
+
+    std::cout << "Server PID: " << getpid() << " channel: " << channel.id << std::endl;
+    std::cout << "Server priority: " << current_priority()
+              << (args.fixed_priority ? " (fixed, does not inherit)"
+                                      : " (inherits the client's priority)")
+              << ", threads: " << args.threads << std::endl;
+
+    std::vector<Worker> workers(args.threads);
+    std::size_t started = 0;
+    for (; started < workers.size(); ++started) {
+        workers[started].channel = channel.id;
+        const int rc = pthread_create(&workers[started].thread, nullptr, worker_main,
+                                      &workers[started]);
+        if (rc != 0) {
+            stop_workers(channel.id, workers, started);
+            throw std::runtime_error(std::string("pthread_create: ") + std::strerror(rc));
+        }
+    }
+
+    int signal_number = 0;
+    sigwait(&signals, &signal_number);
+    stop_workers(channel.id, workers, started);
+
     std::cout << "Server stopped" << std::endl;
+    for (std::size_t i = 0; i < workers.size(); ++i)
+        std::cout << "Worker " << i << " priority " << workers[i].priority << " handled "
+                  << workers[i].handled << " requests\n";
 }
 
 // Competes for the CPU: spins for busy_ms, sleeps for idle_ms, repeats for the given
