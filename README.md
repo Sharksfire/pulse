@@ -71,6 +71,29 @@ The median and p99 didn't move, because fewer than 1% of round trips got stuck. 
 
 This ran in the same VM as everything else, so it shows that the effect exists, not how big it would be on real hardware. I changed one setup, so I can't say how it varies with other priorities or burst lengths. The script is `scripts/Run-Priority.ps1`.
 
+### Server threads and clients
+
+![Latency per client for a 1-thread and a 4-thread server, with 1, 2, 4 and 8 clients](docs/scaling.png)
+
+`--threads N` starts N worker threads that all receive on the same channel, so the server can work on several requests at once. I measured a server with 1 thread and a server with 4 threads, with 1, 2, 4 and 8 clients all running at the same time. Nothing was pinned, and the VM has 4 virtual CPUs. Each combination is 5 runs, each client sends 20,000 round trips, and the chart and table show the worst value across all runs and clients. Times are in microseconds.
+
+| Server threads | Clients | Median | p99 | Mean | Max |
+|---|---|---|---|---|---|
+| 1 | 1 | 1.441 - 1.832 | 47.151 | 8.85 | 681.996 |
+| 1 | 2 | 1.414 - 2.029 | 55.993 | 7.597 | 747.942 |
+| 1 | 4 | 5.072 - 5.805 | 83.899 | 14.381 | 752.983 |
+| 1 | 8 | 17.999 - 22.399 | 116.499 | 28.625 | 1243.441 |
+| 4 | 1 | 1.431 - 1.58 | 41.148 | 6.188 | 806.024 |
+| 4 | 2 | 2.324 - 3.014 | 95.68 | 11.346 | 789.622 |
+| 4 | 4 | 29.476 - 36.899 | 144.97 | 45.316 | 1073.026 |
+| 4 | 8 | 55.224 - 68.797 | 220.392 | 77.698 | 1660.548 |
+
+The median column is the range across runs and clients. The other columns are the worst value.
+
+Latency per client went up with the number of clients in both setups. With 1 client the thread count made no difference. With 2, 4 and 8 clients the 4-thread server had higher latency than the 1-thread server, for example a median of about 30 us against about 5 us with 4 clients. I expected the opposite.
+
+I haven't found the reason. One possible cause is that spreading requests over several threads wakes idle virtual CPUs, which was expensive in the earlier cross-CPU test, but I didn't test that. These numbers are latency per client. I didn't measure total requests per second, so I can't say whether the 4-thread server finishes more work overall. Maximums above a millisecond look like VM scheduling noise again. This is one VM, so it says nothing about real hardware. The script is `scripts/Run-Scaling.ps1` and the chart is drawn by `scripts/plot_scaling.py`.
+
 ## Build and run
 
 You need the QNX SDP and a QNX target (I use a VM under QEMU). The SDK and images aren't in this repo. Get them from QNX under their license terms.
@@ -89,11 +112,13 @@ On the QNX target:
 /tmp/pulse --client PID CHANNEL --count 1000 --timeout-ms 1000
 ```
 
+`--server --threads N` (1 to 64, default 1) starts N worker threads that all receive on the same channel.
+
 Use the PID and channel the server prints. `--count` is how many round trips to time (1 to 100000, default 100) and `--timeout-ms` is how long to wait for a reply (1 to 60000, default 1000). Add `--histogram` for a latency histogram, or `--json` or `--csv` for machine-readable output. You can use only one of those three at a time. `/tmp/pulse --help` lists everything. The older form, `--client PID CHANNEL 1000 1000`, still works.
 
 The histogram uses log-spaced buckets with four buckets per doubling and fixed edges, so two runs can be compared bucket for bucket. Only buckets that have samples are printed.
 
-Stop the server with Ctrl+C or `kill`. It prints `Server stopped` and cleans up its channel.
+Stop the server with Ctrl+C or `kill`. It prints `Server stopped`, then how many requests each worker handled, and cleans up its channel.
 
 To draw a plot, save the CSV output and give it to the script. You need Python 3 with matplotlib:
 
@@ -102,7 +127,7 @@ To draw a plot, save the CSV output and give it to the script. You need Python 3
 python3 scripts/plot_latency.py latency.csv -o latency.png --title "my run"
 ```
 
-From Windows PowerShell, the scripts in `scripts/` build, deploy and run it: `Build-Pulse.ps1`, `Deploy-Pulse.ps1`, `Run-Pulse.ps1` and `Run-Benchmark.ps1`. Pass your VM address with `-Target`, because the default is a placeholder.
+From Windows PowerShell, the scripts in `scripts/` build, deploy and run it: `Build-Pulse.ps1`, `Deploy-Pulse.ps1`, `Run-Pulse.ps1`, `Run-Benchmark.ps1`, `Run-Priority.ps1` and `Run-Scaling.ps1`. Pass your VM address with `-Target`, because the default is a placeholder.
 
 The core tests also build on Linux without QNX, and CI runs them on every push:
 
@@ -116,7 +141,7 @@ ctest --test-dir build-linux
 
 <!-- Update this if I change the QNX version or my setup. -->
 
-QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and Ninja. The plot script was run with Python 3 and matplotlib on Ubuntu 24.04 under WSL. The priority experiment sets thread priorities with `pthread_setschedprio`, which works for the unprivileged `qnxuser` account on this image.
+QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and Ninja. The plot script was run with Python 3 and matplotlib on Ubuntu 24.04 under WSL. The priority experiment sets thread priorities with `pthread_setschedprio`, which works for the unprivileged `qnxuser` account on this image. The multi-threaded server uses pthreads, and wakes its waiting workers at shutdown with `MsgSendPulse`.
 
 ## What I learned
 
@@ -131,16 +156,19 @@ QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and 
 - A signal makes a blocked MsgReceive return with EINTR, so that's how a waiting server notices Ctrl+C and can shut down cleanly.
 - With a fixed-priority server, a higher-priority client can get stuck behind a lower-priority thread that is hogging the CPU. The median and p99 didn't change, and the mean and max did.
 - Setting thread priorities on QNX uses `pthread_setschedprio`, and these calls return an error number instead of setting `errno`.
+- Several threads can call MsgReceive on the same channel, and QNX shares the messages between them. In a test with 4 clients, 4 workers each handled about a quarter of 80,400 requests, and none were lost.
+- A signal only reaches one thread, so it can't wake every worker that is waiting in MsgReceive. The server blocks the signals, waits for them in the main thread, then sends one pulse to wake each worker.
+- More server threads did not make each client faster here. With 4 clients the median was about 5 us with 1 thread and about 30 us with 4. I don't know why yet.
 
 ## What's next
 
 <!-- Remove things from this list when they're done. -->
 
 - Run the same tests on real hardware to see how much of the cross-CPU cost is the VM.
-- Compare message counts and sizes, and look at priority inheritance between client and server.
+- Measure total requests per second, not just latency per client, to see whether the extra threads help overall.
+- Pin the server threads and clients to chosen CPUs to test my guess about why more threads were slower.
+- Compare message sizes.
 - Add a config file.
-- Compare message counts and sizes.
-- Make the server multi-threaded and measure it with several clients at once.
 
 ## License
 

@@ -1,0 +1,22 @@
+{
+    "date":  "2026-12-09T03:06:33.2524532-05:00",
+    "commit":  "56fdc13",
+    "working_tree_dirty":  false,
+    "target":  "qnxuser@192.168.122.242",
+    "uname":  "QNX qnxqemu 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64",
+    "pulse_version":  "Pulse 0.8.0",
+    "reps":  5,
+    "samples_per_client":  20000,
+    "timeout_ms":  5000,
+    "server_threads":  [
+                           1,
+                           4
+                       ],
+    "client_counts":  [
+                          1,
+                          2,
+                          4,
+                          8
+                      ],
+    "pinned":  false
+}
