@@ -27,6 +27,7 @@ struct ClientArgs {
     Config config;
     Format format = Format::text;
     unsigned priority = 0;  // 0 = leave the priority alone
+    bool malformed = false; // send deliberately bad messages instead of measuring
 };
 
 // What "--server" needs.

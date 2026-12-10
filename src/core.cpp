@@ -67,6 +67,10 @@ ClientArgs parse_client_args(const std::vector<std::string>& args) {
             set_number(out.config.timeout_ms, timeout_set, a, option_value(args, i), 1, 60000);
         } else if (a == "--priority") {
             set_number(out.priority, priority_set, a, option_value(args, i), 1, 255);
+        } else if (a == "--malformed") {
+            if (out.malformed)
+                throw std::invalid_argument("--malformed given twice");
+            out.malformed = true;
         } else if (a.rfind("--", 0) == 0) {
             throw std::invalid_argument("Unknown option: " + a);
         } else {
@@ -79,7 +83,7 @@ ClientArgs parse_client_args(const std::vector<std::string>& args) {
     if (positional.size() < 2 || positional.size() > 4)
         throw std::invalid_argument(
             "Usage: --client PID CHANNEL [--count N] [--timeout-ms N] [--priority N] "
-            "[--json|--csv|--histogram]");
+            "[--json|--csv|--histogram] [--malformed]");
 
     out.pid = static_cast<int>(number(positional[0].c_str(), 1, 2147483647));
     out.channel = static_cast<int>(number(positional[1].c_str(), 0, 2147483647));

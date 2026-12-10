@@ -19,7 +19,7 @@ void usage() {
                  "  pulse --version\n"
                  "  pulse --server [--priority N] [--fixed-priority] [--threads N]\n"
                  "  pulse --client PID CHANNEL [--count N] [--timeout-ms N] [--priority N]\n"
-                 "                 [--json | --csv | --histogram]\n"
+                 "                 [--json | --csv | --histogram] [--malformed]\n"
                  "  pulse --hog [--priority N] [--seconds N] [--busy-ms N] [--idle-ms N]\n"
                  "\n"
                  "Defaults: --count 100, --timeout-ms 1000. The older form\n"
@@ -27,7 +27,9 @@ void usage() {
                  "Priorities are 1 to 255. --fixed-priority stops the server taking on\n"
                  "the client's priority. --threads N (1 to 64) starts N server threads that\n"
                  "all receive on the same channel (default 1). The hog spins for --busy-ms,\n"
-                 "sleeps for --idle-ms and repeats for --seconds (defaults 5, 5 and 10).\n";
+                 "sleeps for --idle-ms and repeats for --seconds (defaults 5, 5 and 10).\n"
+                 "--malformed sends bad messages instead of measuring and checks that the\n"
+                 "server refuses each one.\n";
 }
 
 }  // namespace
@@ -247,6 +249,64 @@ void hog(const pulse::HogArgs& args) {
     std::cout << "Hog stopped" << std::endl;
 }
 
+// Sends messages that are wrong on purpose and reports what the server does with each.
+// The server should refuse every one with MsgError(EINVAL), which makes MsgSend() fail
+// with EINVAL, and it should still answer a good request afterwards. Throws if any of
+// that is not true.
+void send_malformed(int connection, unsigned timeout_ms) {
+    struct Probe {
+        const char* name;
+        const void* data;
+        std::size_t size;
+    };
+    const std::uint32_t too_short[1] = {magic};                // 4 bytes, should be 8
+    const std::uint32_t too_long[3] = {magic, 1, 0};           // 12 bytes, should be 8
+    const std::uint32_t wrong_signature[2] = {0xdeadbeef, 1};  // right size, wrong signature
+    const Probe probes[] = {
+        {"too short (4 bytes)", too_short, sizeof(too_short)},
+        {"too long (12 bytes)", too_long, sizeof(too_long)},
+        {"wrong signature (8 bytes)", wrong_signature, sizeof(wrong_signature)},
+    };
+
+    // Arms the timeout, then sends. Returns 0 on success, or the errno of the failure.
+    auto send = [&](const void* data, std::size_t size, Reply& reply) -> int {
+        struct sigevent ev{};
+        SIGEV_UNBLOCK_INIT(&ev);
+        std::uint64_t timeout = static_cast<std::uint64_t>(timeout_ms) * 1000000ULL;
+        if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY,
+                         &ev, &timeout, nullptr) < 0)
+            fail("TimerTimeout");
+        return MsgSend(connection, data, size, &reply, sizeof(reply)) < 0 ? errno : 0;
+    };
+
+    unsigned unexpected = 0;
+    for (const Probe& p : probes) {
+        Reply reply{};
+        const int err = send(p.data, p.size, reply);
+        std::cout << "Malformed message, " << p.name << ": ";
+        if (err == EINVAL) {
+            std::cout << "refused with EINVAL (as expected)\n";
+        } else if (err != 0) {
+            std::cout << "failed with " << std::strerror(err) << " (unexpected)\n";
+            ++unexpected;
+        } else {
+            std::cout << "ACCEPTED (unexpected)\n";
+            ++unexpected;
+        }
+    }
+
+    const Request good{magic, 7};
+    Reply good_reply{};
+    const int err = send(&good, sizeof(good), good_reply);
+    const bool answered = err == 0 && good_reply.signature == magic && good_reply.sequence == 7;
+    std::cout << "Valid request afterwards: " << (answered ? "answered" : "NOT answered") << '\n';
+    if (!answered)
+        ++unexpected;
+
+    if (unexpected != 0)
+        throw std::runtime_error("Server did not handle malformed messages as expected");
+}
+
 // Latency client: time MsgSend() round trips to the server and print statistics.
 void client(const pulse::ClientArgs& args) {
     const pulse::Config& cfg = args.config;
@@ -255,6 +315,11 @@ void client(const pulse::ClientArgs& args) {
     if (conn.id < 0)
         fail("ConnectAttach");
     set_priority(args.priority);
+
+    if (args.malformed) {
+        send_malformed(conn.id, cfg.timeout_ms);
+        return;
+    }
 
     const std::uint64_t timeout_ns = static_cast<std::uint64_t>(cfg.timeout_ms) * 1000000ULL;
 

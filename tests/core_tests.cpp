@@ -117,6 +117,24 @@ void test_client_args() {
           "too many bare numbers");
 }
 
+void test_malformed_args() {
+    check(!pulse::parse_client_args({"1234", "5"}).malformed, "malformed defaults to off");
+
+    const auto a = pulse::parse_client_args({"1234", "5", "--malformed"});
+    check(a.malformed && a.pid == 1234 && a.channel == 5, "malformed flag");
+
+    // The flag can come first, and can sit next to other options.
+    const auto b = pulse::parse_client_args({"--malformed", "1234", "5"});
+    check(b.malformed && b.pid == 1234 && b.channel == 5, "malformed flag first");
+    const auto c = pulse::parse_client_args({"1234", "5", "--malformed", "--timeout-ms", "500"});
+    check(c.malformed && c.config.timeout_ms == 500, "malformed with a timeout");
+
+    check(throws([] { pulse::parse_client_args({"1234", "5", "--malformed", "--malformed"}); }),
+          "malformed given twice");
+    check(throws([] { pulse::parse_server_args({"--malformed"}); }),
+          "malformed is not a server option");
+}
+
 void test_priority_args() {
     const auto c = pulse::parse_client_args({"1234", "5", "--priority", "30"});
     check(c.priority == 30, "client priority");
@@ -237,6 +255,7 @@ int main() {
     test_number();
     test_summarize();
     test_client_args();
+    test_malformed_args();
     test_priority_args();
     test_histogram();
     test_clock();
