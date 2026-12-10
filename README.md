@@ -94,6 +94,33 @@ Latency per client went up with the number of clients in both setups. With 1 cli
 
 I haven't found the reason. One possible cause is that spreading requests over several threads wakes idle virtual CPUs, which was expensive in the earlier cross-CPU test, but I didn't test that. These numbers are latency per client. I didn't measure total requests per second, so I can't say whether the 4-thread server finishes more work overall. Maximums above a millisecond look like VM scheduling noise again. This is one VM, so it says nothing about real hardware. The script is `scripts/Run-Scaling.ps1` and the chart is drawn by `scripts/plot_scaling.py`.
 
+## Fault handling
+
+The benchmarks only cover the case where everything works. I also wanted to know what the client and server do when something goes wrong, so I tried six situations on the VM with `scripts/Run-Faults.ps1`. For each one it starts a fresh server, runs the situation, and records what the client printed and its exit code. Every case ended with a clear message and no hang, so none of the server or client code needed fixing. The only code I added was the `--malformed` option, so that the bad-message case could be tested at all.
+
+| Situation | What the client printed | Exit code |
+|---|---|---|
+| PID that doesn't exist | `ConnectAttach: No such process` | 1 |
+| Real server, channel that doesn't exist | `ConnectAttach: No such process` | 1 |
+| `--count` above the 100000 limit | `Value outside allowed range` | 1 |
+| Server killed while clients run back to back | `MsgSend: No such process` for the client that was running, then `ConnectAttach: No such process` for each later one | - |
+| Server frozen with SIGSTOP, client timeout 500 ms | `MsgSend: Connection timed out` | 1 |
+| Client sends a message that is too short (4 bytes), too long (12 bytes) or has the wrong signature, then a good request | Each bad message refused with EINVAL, then the good request answered | 0 |
+
+What this showed:
+
+- When the server dies, a client that is waiting in MsgSend gets an error straight away instead of hanging.
+- A frozen server never replies, so the only thing that stops the client is the timeout it sets before each MsgSend. It stopped after about the 500 ms I gave it. In a separate manual run, once I unfroze the server it answered the leftover request and shut down cleanly.
+- The server refuses a malformed message with `MsgError(EINVAL)`, which makes the sender's MsgSend fail with EINVAL. A refused message is not counted: after the test the server reported handling 1 request, the good one.
+
+Limits:
+
+- A wrong PID and a wrong channel give the same message, so the client can't tell the user which one was wrong.
+- I did not test a client being killed in the middle of a request, or a server that crashes by itself instead of being killed.
+- This ran in one VM, and each situation was tried once per run of the script, so it shows how the code behaves, not how often something fails.
+
+The results are in `results/faults-20261209-222241`. Its `meta.json` records commit `4f8fb06`, a clean working tree and Pulse 0.9.0.
+
 ## Build and run
 
 You need the QNX SDP and a QNX target (I use a VM under QEMU). The SDK and images aren't in this repo. Get them from QNX under their license terms.
@@ -116,6 +143,8 @@ On the QNX target:
 
 Use the PID and channel the server prints. `--count` is how many round trips to time (1 to 100000, default 100) and `--timeout-ms` is how long to wait for a reply (1 to 60000, default 1000). Add `--histogram` for a latency histogram, or `--json` or `--csv` for machine-readable output. You can use only one of those three at a time. `/tmp/pulse --help` lists everything. The older form, `--client PID CHANNEL 1000 1000`, still works.
 
+`--client PID CHANNEL --malformed` doesn't measure anything. It sends three bad messages (too short, too long, wrong signature), then one good one. It exits with 0 only if the server refused each bad message with EINVAL and answered the good one.
+
 The histogram uses log-spaced buckets with four buckets per doubling and fixed edges, so two runs can be compared bucket for bucket. Only buckets that have samples are printed.
 
 Stop the server with Ctrl+C or `kill`. It prints `Server stopped`, then how many requests each worker handled, and cleans up its channel.
@@ -127,7 +156,7 @@ To draw a plot, save the CSV output and give it to the script. You need Python 3
 python3 scripts/plot_latency.py latency.csv -o latency.png --title "my run"
 ```
 
-From Windows PowerShell, the scripts in `scripts/` build, deploy and run it: `Build-Pulse.ps1`, `Deploy-Pulse.ps1`, `Run-Pulse.ps1`, `Run-Benchmark.ps1`, `Run-Priority.ps1` and `Run-Scaling.ps1`. Pass your VM address with `-Target`, because the default is a placeholder.
+From Windows PowerShell, the scripts in `scripts/` build, deploy and run it: `Build-Pulse.ps1`, `Deploy-Pulse.ps1`, `Run-Pulse.ps1`, `Run-Benchmark.ps1`, `Run-Priority.ps1`, `Run-Scaling.ps1` and `Run-Faults.ps1`. Pass your VM address with `-Target`, because the default is a placeholder.
 
 The core tests also build on Linux without QNX, and CI runs them on every push:
 
@@ -159,6 +188,9 @@ QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and 
 - Several threads can call MsgReceive on the same channel, and QNX shares the messages between them. In a test with 4 clients, 4 workers each handled about a quarter of 80,400 requests, and none were lost.
 - A signal only reaches one thread, so it can't wake every worker that is waiting in MsgReceive. The server blocks the signals, waits for them in the main thread, then sends one pulse to wake each worker.
 - More server threads did not make each client faster here. With 4 clients the median was about 5 us with 1 thread and about 30 us with 4. I don't know why yet.
+- A server can refuse a message with MsgError, which makes the sender's MsgSend fail with that error code and no reply. I used EINVAL for malformed messages, and the server doesn't count them as handled.
+- A client can't tell a dead server from a frozen one until it times out. When the server is killed MsgSend fails at once, but a frozen server only ends the wait through the timeout the client sets before each MsgSend.
+- A test script can pass for the wrong reason. My first fault run was done before I had committed anything, so its `meta.json` said the working tree was dirty and the version was 0.8.0. I committed, bumped the version and reran it, so the saved results match the code they came from.
 
 ## What's next
 
@@ -168,6 +200,8 @@ QNX SDP 8.0, in an x86_64 VM under QEMU on a Windows host. Built with CMake and 
 - Measure total requests per second, not just latency per client, to see whether the extra threads help overall.
 - Pin the server threads and clients to chosen CPUs to test my guess about why more threads were slower.
 - Compare message sizes.
+- Make the client say whether the PID or the channel was wrong.
+- Test a client being killed in the middle of a request.
 - Add a config file.
 
 ## License
