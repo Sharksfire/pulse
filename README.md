@@ -4,6 +4,17 @@
 
 Pulse measures how long a message round trip takes between two processes on QNX Neutrino. A server and a client talk through the native MsgSend and MsgReply calls, and Pulse times each round trip with the two processes on the same CPU, on different CPUs, and unpinned.
 
+## At a glance
+
+- **What it is:** a small C++17 server and client that time native QNX message passing (MsgSend, MsgReceive, MsgReply), and a set of tests for what happens when things go wrong.
+- **What it found**, in a QNX 8.0 VM under QEMU, so these are relative numbers and not real-hardware numbers:
+  - A same-CPU round trip had a median of about 1.3 us. Putting the client and server on different CPUs made it about 45x slower (55 - 63 us).
+  - A fixed-priority server let a busy lower-priority thread push the mean up about 6x and the max to about 10 ms, while the median and p99 did not move.
+  - A 4-thread server gave higher latency per client than a 1-thread server with 2, 4 and 8 clients. I don't know why yet.
+  - Six fault cases (missing process, bad channel, killed server, frozen server, malformed messages) all ended with a clear error and no hang. No fixes were needed.
+- **Try it:** see Build and run. The core logic has unit tests that run on Linux, and CI runs them on every push.
+- **Not shown:** anything about real hardware or hard real-time guarantees. See Limits.
+
 ## Why I made it
 
 QNX is built around processes sending messages to each other, and I'd never worked with an OS like that. Most of what I've written is web and desktop software, where IPC is hidden inside a library. I wanted to use the real calls directly and see what they cost, so I wrote a small server and client and measured it instead of just reading about it.
@@ -113,13 +124,19 @@ What this showed:
 - A frozen server never replies, so the only thing that stops the client is the timeout it sets before each MsgSend. It stopped after about the 500 ms I gave it. In a separate manual run, once I unfroze the server it answered the leftover request and shut down cleanly.
 - The server refuses a malformed message with `MsgError(EINVAL)`, which makes the sender's MsgSend fail with EINVAL. A refused message is not counted: after the test the server reported handling 1 request, the good one.
 
-Limits:
-
-- A wrong PID and a wrong channel give the same message, so the client can't tell the user which one was wrong.
-- I did not test a client being killed in the middle of a request, or a server that crashes by itself instead of being killed.
-- This ran in one VM, and each situation was tried once per run of the script, so it shows how the code behaves, not how often something fails.
-
 The results are in `results/faults-20261209-222241`. Its `meta.json` records commit `4f8fb06`, a clean working tree and Pulse 0.9.0.
+
+## Limits
+
+What Pulse does not show:
+
+- Everything ran in one QEMU VM with 4 virtual CPUs on a Windows host. I haven't run it on bare metal or a real board, so the numbers are relative and say nothing about hard real-time guarantees.
+- Maximums near or above a millisecond appear in every configuration, including pinned ones, so they look like VM or host scheduling and not the IPC path. I didn't confirm that.
+- Several results have a guess next to them that I did not test: why different CPUs were about 45x slower, what causes the clusters in the latency histogram, and why 4 threads were slower than 1.
+- I measured latency per client, not total requests per second, so I can't say whether more threads finish more work overall.
+- The priority experiment used one set of priorities and one burst length.
+- Every message is 8 bytes. I didn't compare message sizes.
+- For fault handling, I did not test a client being killed in the middle of a request, or a server that crashes by itself instead of being killed. A wrong PID and a wrong channel give the same message, so the client can't say which one was wrong.
 
 ## Build and run
 
